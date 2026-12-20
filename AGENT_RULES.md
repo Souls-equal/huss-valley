@@ -35,6 +35,11 @@ et les adapte à ce dépôt. À relire au début de chaque tâche.
   d'icône `{ icon }`. Tout passe par `hud.setNametag()`.
 - Le World Code collé en jeu est limité à **512 000 caractères** ; le build
   échoue au-delà.
+- **Shop** : les articles n'ont **jamais** de `cost` — le débit se fait à la
+  main (`score.spend`) dans `onPlayerBoughtShopItem`, pour ne jamais dépendre
+  du comportement de Bloxd. Pendant une partie, tous les articles sont
+  réécrits avec `hidden: true` (le `hidden` masque la tuile ET son bouton de
+  suppression : le shop est vide sans exception).
 
 ## Ce dépôt
 

@@ -1,22 +1,37 @@
 /* Boucle de partie : relie le moteur pur (`core/engine.js`) à l'API.
  *
- * À chaque tick : lecture des positions, `step()` du moteur, puis
- * application des événements (téléports, messages, nametags, flèche, HUD).
- * Aucune décision de jeu ne prend place ici — elle appartient au moteur.
+ * À chaque tick : lecture des positions, décompte du vote des maps (si
+ * l'intermission se termine), `step()` du moteur, puis application des
+ * événements (téléports, messages, nametags, flèche, HUD, crédits de
+ * score, shop). Aucune décision de jeu ne prend place ici — elle
+ * appartient au moteur ; les crédits, eux, sont posés ici (c'est de
+ * l'argent, pas du jeu).
  */
 
-import { RULES, SPAWN_POS } from "../config.js";
+import { RULES, SCORE, SPAWN_POS } from "../config.js";
 import { createGame, forceStart, step } from "../core/engine.js";
-import { getNow, getOnlinePlayers, getPos, reportError } from "../utils/safe.js";
+import { getNow, getOnlinePlayers, getPos } from "../utils/safe.js";
 import { COLOURS, bold, text } from "../utils/text.js";
 import * as hud from "./hud.js";
+import * as maps from "./maps.js";
+import * as score from "./score.js";
+import * as shop from "./shop.js";
+import * as skins from "./skins.js";
 
 /** État vivant du serveur (recréé à chaque rechargement du World Code). */
 let game = null;
 
 function ensureGame() {
-  if (!game) game = createGame(getNow());
+  if (!game) {
+    game = createGame(getNow());
+    shop.setPhase("intermission");
+  }
   return game;
+}
+
+/** Nametag : rôle du moteur + couleur de skin du joueur. */
+function tag(playerId, role) {
+  hud.setNametag(playerId, role, skins.nametagColour(playerId));
 }
 
 /** Instantané du monde pour le moteur : joueurs + positions. */
@@ -37,27 +52,60 @@ export function onTick() {
   const state = ensureGame();
   const now = getNow();
   const players = getOnlinePlayers();
-  const events = step(state, { now, players, positions: snapshot(players), random: Math.random });
+
+  /* La partie va démarrer ce tick : le vote est décompté AVANT le
+   * moteur, pour que l'arène de la nouvelle partie soit déjà la
+   * gagnante (placements, flèches, confinement — tout part de là). */
+  const startingNow =
+    state.phase === "intermission" &&
+    players.length >= RULES.minPlayers &&
+    (state.forceStart || now >= state.intermissionEndsAt);
+  if (startingNow) maps.resolveNext(players, Math.random);
+
+  const arena = maps.currentArena();
+  const positions = snapshot(players);
+  const events = step(state, { now, players, positions, random: Math.random, arena });
   for (const event of events) applyEvent(state, event, players);
+
+  /* Trainées : uniquement pendant les parties (choix du joueur). */
+  skins.onTick(now, state.phase, players, positions);
   hud.updateHud(state, players, now);
 }
 
 /* ------------------------------------------------------------------ *
- * onPlayerJoin
+ * onPlayerJoin / onPlayerLeave
  * ------------------------------------------------------------------ */
 
 export function onPlayerJoin(playerId) {
   const state = ensureGame();
   if (!playerId) return;
+
+  /* Score et skins se chargent à l'arrivée (persistés entre les parties
+   * et les sessions via PlayerDb). */
+  score.initPlayer(playerId);
+  skins.load(playerId);
+
   /* On est toujours téléporté au spawn en rejoignant. */
   hud.teleport(playerId, SPAWN_POS);
   if (state.phase === "running") {
-    /* La partie est déjà lancée : il attend la prochaine. */
     hud.tell(playerId, [
       text("A match is in progress - you will join the next one.", COLOURS.soft),
     ]);
   }
-  hud.setNametag(playerId, state.roles[playerId] || "waiting");
+  tag(playerId, state.roles[playerId] || "waiting");
+
+  /* Shop personnel — caché si une partie est déjà en cours. */
+  shop.setPhase(state.phase);
+  shop.render(playerId, state.phase);
+}
+
+export function onPlayerLeave(playerId) {
+  if (!playerId) return;
+  maps.forget(playerId);
+  skins.forget(playerId);
+  score.forget(playerId);
+  /* Les votes ont changé : le shop des autres se recalcule. */
+  shop.renderAll(ensureGame().phase);
 }
 
 /* ------------------------------------------------------------------ *
@@ -104,11 +152,15 @@ function applyEvent(state, event, players) {
 }
 
 function applyStart(state, event) {
+  /* Partie en cours : le shop entier disparaît, sans exception. */
+  shop.setPhase("running");
+  shop.renderAll("running");
+
   hud.announce([bold("The hunt begins!", COLOURS.announce)]);
   for (const id of event.hunters) {
     hud.teleport(id, event.placements[id]);
     hud.tell(id, [text("You are a ", COLOURS.soft), bold("HUNTER", COLOURS.hunter), text(" - catch every runner!", COLOURS.soft)]);
-    hud.setNametag(id, "hunter");
+    tag(id, "hunter");
     hud.clearArrow(id);
   }
   for (const id of event.runners) {
@@ -118,8 +170,8 @@ function applyStart(state, event) {
       bold("RUNNER", COLOURS.runner),
       text(" - cross the valley " + RULES.crossingsToWin + " times!", COLOURS.soft),
     ]);
-    hud.setNametag(id, "runner");
-    hud.targetArrow(id, state.targetIsB);
+    tag(id, "runner");
+    hud.targetArrow(id, state.targetIsB, state.arena);
   }
 }
 
@@ -135,8 +187,18 @@ function applyCaught(state, event) {
     bold("Hunter", COLOURS.hunter),
     text(".", COLOURS.soft),
   ]);
-  hud.setNametag(event.runnerId, "hunter");
+  tag(event.runnerId, "hunter");
   hud.clearArrow(event.runnerId);
+
+  /* Barème : +5 points par attrapage, crédités en direct. */
+  if (SCORE.catch > 0) {
+    score.addScore(event.hunterId, SCORE.catch);
+    hud.tell(event.hunterId, [
+      text("You caught ", COLOURS.soft),
+      bold(name, COLOURS.gold),
+      text("  +" + SCORE.catch + " points.", COLOURS.soft),
+    ]);
+  }
 }
 
 function applyLegDone(state, event) {
@@ -149,11 +211,15 @@ function applyLegDone(state, event) {
     ),
   ]);
   for (const id of Object.keys(state.roles)) {
-    if (state.roles[id] === "runner") hud.targetArrow(id, state.targetIsB);
+    if (state.roles[id] === "runner") hud.targetArrow(id, state.targetIsB, state.arena);
   }
 }
 
 function applyEnd(state, event, players) {
+  /* Fin de partie : le shop revient (vote pour la prochaine map). */
+  shop.setPhase("intermission");
+  shop.renderAll("intermission");
+
   if (event.winner === "hunters") {
     hud.announce([
       bold("The Hunters win", COLOURS.hunter),
@@ -168,11 +234,26 @@ function applyEnd(state, event, players) {
           : " - " + event.leg + " crossings completed!";
     hud.announce([bold("The Runners win", COLOURS.runner), text(detail, COLOURS.soft)]);
   }
+
+  /* Barème : points de classement (traversées puis attrapages). */
+  for (const standing of event.standings || []) {
+    if (players.indexOf(standing.id) === -1) continue;
+    if (standing.points > 0) score.addScore(standing.id, standing.points);
+    hud.tell(standing.id, [
+      text("Place #" + standing.rank + "  ", COLOURS.soft),
+      text("+" + standing.points + " points", COLOURS.gold, { fontWeight: "bold" }),
+      text(
+        "  (" + standing.crossings + " crossings, " + standing.catches + " catches)",
+        COLOURS.muted,
+      ),
+    ]);
+  }
+
   for (const id of players) {
     hud.clearArrow(id);
     hud.teleport(id, SPAWN_POS);
     const role = state.roles[id] || "waiting";
-    hud.setNametag(id, role);
+    tag(id, role);
   }
 }
 
@@ -211,12 +292,13 @@ export function onCommand(playerId, command) {
   const now = getNow();
   const hunters = Object.values(state.roles).filter((r) => r === "hunter").length;
   const runners = Object.values(state.roles).filter((r) => r === "runner").length;
+  const mapName = maps.currentMap().name;
   if (state.phase === "running") {
     const left = Math.max(0, Math.ceil((RULES.timeLimitMs - (now - state.startedAt)) / 1000));
     hud.tell(playerId, [
       bold("Huss Valley", COLOURS.announce),
       text(
-        " - running, crossing " + (state.leg + 1) + "/" + RULES.crossingsToWin +
+        " - " + mapName + ", crossing " + (state.leg + 1) + "/" + RULES.crossingsToWin +
           ", hunters " + hunters + ", runners " + runners + ", " + left + "s left",
         COLOURS.soft,
       ),
@@ -225,7 +307,11 @@ export function onCommand(playerId, command) {
     const left = Math.max(0, Math.ceil((state.intermissionEndsAt - now) / 1000));
     hud.tell(playerId, [
       bold("Huss Valley", COLOURS.announce),
-      text(" - intermission, next match in " + left + "s.", COLOURS.soft),
+      text(
+        " - " + mapName + ", intermission, next match in " + left +
+          "s. Vote for the next map in the shop.",
+        COLOURS.soft,
+      ),
     ]);
   }
 }

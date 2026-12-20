@@ -27,7 +27,13 @@ const WATCH = process.argv.includes("--watch");
 const WORLD_LIMIT = 512_000;
 
 /** Callbacks attendus par le moteur Bloxd : un renommage accidentel fait échouer le build. */
-const CALLBACKS = ["tick", "onPlayerJoin", "playerCommand"];
+const CALLBACKS = [
+  "tick",
+  "onPlayerJoin",
+  "onPlayerLeave",
+  "onPlayerBoughtShopItem",
+  "playerCommand",
+];
 
 /** Appels d'API essentiels devant être présents dans le bundle. */
 const REQUIRED_CALLS = [
@@ -39,6 +45,12 @@ const REQUIRED_CALLS = [
   "setClientOption",
   "setDirectionArrow",
   "setTargetedPlayerSettingForEveryone",
+  "configureShopCategory",
+  "createShopItemForPlayer",
+  "setCurrency",
+  "getPlayerDbValue",
+  "setPlayerDbValue",
+  "playParticleEffect",
 ];
 
 function validate(code) {
