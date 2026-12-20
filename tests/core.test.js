@@ -12,8 +12,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ARENA, RULES, SPAWN_POS } from "../src/config.js";
+import { ARENA, RULES, SCORE, SPAWN_POS } from "../src/config.js";
 import {
+  computeStandings,
   createGame,
   distanceSq,
   forceStart,
@@ -40,6 +41,7 @@ function ctx(overrides) {
       players: ["p1", "p2"],
       positions: { p1: RUNNER_NORTH.slice(), p2: HUNTER_MID.slice() },
       random: () => 0.5,
+      arena: ARENA,
     },
     overrides || {},
   );
@@ -59,9 +61,9 @@ test("geometry helpers", () => {
   assert.equal(sideOf([0, 0, 37], "z", ARENA.lineB), 1);
   assert.equal(sideOf([0, 0, 91], "z", ARENA.lineA), 1);
   assert.equal(distanceSq([0, 0, 0], [3, 4, 0]), 25);
-  assert.ok(inField([80, 33, 64]));
-  assert.ok(!inField([80, 33, 36]), "derrière le mur sud");
-  assert.ok(!inField([80, 33, 91]), "derrière le mur nord");
+  assert.ok(inField([80, 33, 64], ARENA));
+  assert.ok(!inField([80, 33, 36], ARENA), "derrière le mur sud");
+  assert.ok(!inField([80, 33, 91], ARENA), "derrière le mur nord");
 });
 
 test("spreadOnLine centres players without overlapping them", () => {
@@ -375,4 +377,86 @@ test("a player who joins mid-match waits; a player who leaves is forgotten", () 
   assert.equal(end.reason, "abandoned");
   assert.equal("p2" in game.roles, false);
   assert.equal("p3" in game.roles, false);
+});
+
+test("standings: crossings first, then catches, ties keep player order", () => {
+  const game = createGame(T0);
+  game.roles = { a: "runner", b: "hunter", c: "runner", d: "runner", e: "waiting" };
+  game.crossings = { a: 3, c: 1, d: 1 };
+  game.catches = { b: 2, d: 1 };
+
+  /* a (3 traversées) d'abord ; d (1 traversée, 1 attrapage) devant c
+   * (1 traversée, 0) ; b (0 traversée, 2 attrapages) dernier : les
+   * traversées priment toujours. `e` (en attente) est exclu. */
+  const standings = computeStandings(game, ["a", "b", "c", "d", "e"]);
+  assert.deepEqual(
+    standings.map((s) => s.id),
+    ["a", "d", "c", "b"],
+  );
+  assert.deepEqual(
+    standings.map((s) => s.rank),
+    [1, 2, 3, 4],
+  );
+  assert.deepEqual(
+    standings.map((s) => s.points),
+    [SCORE.ranking[0], SCORE.ranking[1], SCORE.ranking[2], SCORE.participation],
+  );
+  assert.equal(standings[0].crossings, 3);
+  assert.equal(standings[1].catches, 1);
+
+  /* Égalité parfaite : l'ordre des joueurs est conservé (tri stable). */
+  const tie = computeStandings({ ...game, crossings: {}, catches: {} }, ["c", "d"]);
+  assert.deepEqual(tie.map((s) => s.id), ["c", "d"]);
+});
+
+test("crossings and catches are counted, and the end event carries the standings", () => {
+  const { game } = startGame();
+  const hunter = HUNTER_MID.slice();
+  let now = INTERMISSION_END + 50;
+  const stepAt = (pos) => {
+    const events = step(game, ctx({ now, positions: { p1: pos, p2: hunter } }));
+    now += 50;
+    return events;
+  };
+
+  stepAt(RUNNER_NORTH); // observation du côté
+  stepAt([80.5, 33, 36]); // franchit le mur sud
+  assert.equal(game.crossings.p1, 1, "traversée créditée à celles qui la fait");
+  assert.ok(!game.crossings.p2, "le chasseur ne traverse pas");
+  assert.ok(!game.catches.p2, "aucun attrapage pour l'instant");
+
+  let end = null;
+  for (const pos of [
+    [80.5, 33, 91],
+    [80.5, 33, 36],
+  ]) {
+    for (const event of stepAt(pos)) if (event.type === "end") end = event;
+  }
+  assert.ok(end, "la partie doit se terminer");
+  assert.equal(game.crossings.p1, 3);
+
+  /* L'événement `end` porte le classement complet, calculé avant la
+   * remise à zéro des rôles. */
+  assert.equal(end.standings.length, 2);
+  const [first, second] = end.standings;
+  assert.equal(first.id, "p1");
+  assert.equal(first.rank, 1);
+  assert.equal(first.crossings, 3);
+  assert.equal(first.catches, 0);
+  assert.equal(first.points, SCORE.ranking[0]);
+  assert.equal(second.id, "p2");
+  assert.equal(second.rank, 2);
+  assert.equal(second.points, SCORE.ranking[1]);
+});
+
+test("a catch is credited to the hunter who made it", () => {
+  const { game } = startGame();
+  const positions = {
+    p1: [80, 33, 65],
+    p2: HUNTER_MID.slice(),
+  };
+  const events = step(game, ctx({ now: INTERMISSION_END + 50, positions }));
+  assert.equal(events.filter((e) => e.type === "caught").length, 1);
+  assert.equal(game.catches.p2, 1);
+  assert.equal(game.catches.p1, undefined, "le survivant converti n'a rien attrapé");
 });

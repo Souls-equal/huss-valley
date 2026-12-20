@@ -46,6 +46,15 @@ export function createWorld() {
     directionCleared: [],
     random: 0.5,
     ownerDbId: null,
+    /* Shop : catégories + tuiles par joueur. */
+    shopCategories: new Map(),
+    shop: new Map(),
+    /* Devises : `id|playerId` -> { amount, config }. */
+    currencies: new Map(),
+    /* PlayerDb : `playerId|key` -> valeur (persiste après le départ). */
+    playerDb: new Map(),
+    /* Salves de particules émises. */
+    particles: [],
   };
 
   const api = {
@@ -111,6 +120,55 @@ export function createWorld() {
     },
     clearDirectionArrow(playerId, id) {
       state.directionCleared.push([playerId, id]);
+    },
+
+    /* --- shop --- */
+    configureShopCategory(key, options) {
+      state.shopCategories.set(key, { ...options });
+    },
+    createShopItemForPlayer(playerId, categoryKey, itemKey, item) {
+      state.shop.set(playerId + "|" + categoryKey + "|" + itemKey, {
+        ...item,
+        categoryKey,
+        itemKey,
+      });
+    },
+    updateShopItemForPlayer(playerId, categoryKey, itemKey, patch) {
+      const key = playerId + "|" + categoryKey + "|" + itemKey;
+      const current = state.shop.get(key);
+      if (!current) throw new Error("updateShopItemForPlayer: item missing");
+      state.shop.set(key, { ...current, ...patch });
+    },
+
+    /* --- devise (score) --- */
+    setCurrency(playerId, id, options) {
+      state.currencies.set(id + "|" + playerId, {
+        amount: Math.max(0, Math.floor(options.amount || 0)),
+        config: { ...options },
+      });
+    },
+    getCurrencyAmount(playerId, id) {
+      const entry = state.currencies.get(id + "|" + playerId);
+      return entry ? entry.amount : 0;
+    },
+    setCurrencyAmount(playerId, id, amount) {
+      const entry = state.currencies.get(id + "|" + playerId);
+      if (!entry) throw new Error("setCurrencyAmount: currency missing");
+      entry.amount = Math.max(0, Math.floor(amount));
+    },
+
+    /* --- PlayerDb (survit même après le départ du joueur) --- */
+    getPlayerDbValue(playerId, key) {
+      const value = state.playerDb.get(playerId + "|" + key);
+      return value === undefined ? null : value;
+    },
+    setPlayerDbValue(playerId, key, value) {
+      state.playerDb.set(playerId + "|" + key, value);
+    },
+
+    /* --- particules --- */
+    playParticleEffect(options) {
+      state.particles.push(JSON.parse(JSON.stringify(options)));
     },
   };
 
@@ -192,6 +250,55 @@ export function createWorld() {
         if (id === playerId) found = null;
       }
       return found;
+    },
+
+    /* --- shop / score / skins --- */
+
+    /** Change le tirage aléatoire (décisions du moteur et des votes). */
+    setRandom(value) {
+      state.random = value;
+    },
+    /** Toutes les tuiles de shop d'un joueur (copie hors realm vm). */
+    shopItems(playerId) {
+      const out = [];
+      for (const [key, item] of state.shop) {
+        if (!key.startsWith(playerId + "|")) continue;
+        out.push(JSON.parse(JSON.stringify(item)));
+      }
+      return out;
+    },
+    /** Une tuile précise (ou null). */
+    shopItem(playerId, categoryKey, itemKey) {
+      const item = state.shop.get(playerId + "|" + categoryKey + "|" + itemKey);
+      return item ? JSON.parse(JSON.stringify(item)) : null;
+    },
+    /** Configuration des catégories. */
+    shopCategories() {
+      return JSON.parse(JSON.stringify(Array.from(state.shopCategories.entries())));
+    },
+    /** Solde d'une devise (null = jamais créée). */
+    currency(playerId, id) {
+      const entry = state.currencies.get((id || "score") + "|" + playerId);
+      return entry ? entry.amount : null;
+    },
+    /** Valeur brute du PlayerDb. */
+    dbValue(playerId, key) {
+      const value = state.playerDb.get(playerId + "|" + key);
+      return value === undefined ? null : value;
+    },
+    /** Salves de particules émises (copies). */
+    particleBursts() {
+      return state.particles.slice();
+    },
+    /** Clic sur une tuile du shop. */
+    buy(playerId, categoryKey, itemKey) {
+      const item = state.shop.get(playerId + "|" + categoryKey + "|" + itemKey);
+      sandbox.onPlayerBoughtShopItem(playerId, categoryKey, itemKey, item || undefined, undefined);
+    },
+    /** Départ propre : retrait + callback onPlayerLeave. */
+    leavePlayer(id) {
+      state.players.delete(id);
+      if (typeof sandbox.onPlayerLeave === "function") sandbox.onPlayerLeave(id);
     },
   };
 }

@@ -13,13 +13,17 @@
  *        au délai `timeLimitMs` (victoire des survivants)
  *     -> tp au spawn, 15 s, nouvelle partie
  *
+ * L'arène vient du contexte (`ctx.arena`) : chaque map a sa géométrie et
+ * le vote des joueurs change l'arène d'une partie à l'autre (voir
+ * `src/game/maps.js`).
+ *
  * Toute la logique de décision est ici : `step()` observe un instantané du
- * monde (joueurs + positions) et renvoie une liste d'événements que la
- * couche `src/game/` transforme en téléports, messages et HUD. Les tests
- * unitaires pilotent exactement cette fonction.
+ * monde (joueurs + positions + arène) et renvoie une liste d'événements que
+ * la couche `src/game/` transforme en téléports, messages, score et HUD.
+ * Les tests unitaires pilotent exactement cette fonction.
  */
 
-import { ARENA, RULES } from "../config.js";
+import { RULES, SCORE } from "../config.js";
 
 /** Côté d'une position par rapport à une ligne (-1 avant, +1 après). */
 export function sideOf(pos, axis, line) {
@@ -37,10 +41,10 @@ export function distanceSq(a, b) {
 
 /**
  * Étale `count` joueurs sur une ligne, centrés et sans superposition :
- * l'écartement voulu est de `ARENA.spreadSpacing`, réduit automatiquement
- * si la ligne est trop courte pour tout accueillir.
+ * l'écartement voulu est de `spacing`, réduit automatiquement si la ligne
+ * est trop courte pour tout accueillir.
  */
-export function spreadOnLine(line, count) {
+export function spreadOnLine(line, count, spacing = 2) {
   const out = [];
   if (count <= 0) return out;
   const x1 = Math.min(line.x1, line.x2);
@@ -50,20 +54,43 @@ export function spreadOnLine(line, count) {
     out.push([mid, line.y, line.z]);
     return out;
   }
-  const spacing = Math.min(ARENA.spreadSpacing, (x2 - x1) / (count - 1));
-  const start = mid - (spacing * (count - 1)) / 2;
-  for (let i = 0; i < count; i++) out.push([start + i * spacing, line.y, line.z]);
+  const step = Math.min(spacing, (x2 - x1) / (count - 1));
+  const start = mid - (step * (count - 1)) / 2;
+  for (let i = 0; i < count; i++) out.push([start + i * step, line.y, line.z]);
   return out;
 }
 
-/** Vrai si une position est dans le champ entre les murs. */
-export function inField(pos) {
-  return pos[2] >= ARENA.wallZMin && pos[2] <= ARENA.wallZMax;
+/** Vrai si une position est dans le champ entre les murs de `arena`. */
+export function inField(pos, arena) {
+  return pos[2] >= arena.wallZMin && pos[2] <= arena.wallZMax;
 }
 
 /** Ligne cible de la traversée en cours. */
-export function targetLine(game) {
-  return game.targetIsB ? ARENA.lineB : ARENA.lineA;
+export function targetLine(game, arena) {
+  return game.targetIsB ? arena.lineB : arena.lineA;
+}
+
+/**
+ * Classement final : d'abord les traversées accomplies, puis les
+ * attrapages, dans l'ordre des joueurs en cas d'égalité (tri stable).
+ * Chaque rang touche `SCORE.ranking[i]`, les suivants `SCORE.participation`.
+ */
+export function computeStandings(game, players) {
+  const list = players.filter(
+    (id) => game.roles[id] === "hunter" || game.roles[id] === "runner",
+  );
+  list.sort(
+    (a, b) =>
+      (game.crossings[b] || 0) - (game.crossings[a] || 0) ||
+      (game.catches[b] || 0) - (game.catches[a] || 0),
+  );
+  return list.map((id, i) => ({
+    id,
+    rank: i + 1,
+    points: i < SCORE.ranking.length ? SCORE.ranking[i] : SCORE.participation,
+    crossings: game.crossings[id] || 0,
+    catches: game.catches[id] || 0,
+  }));
 }
 
 /** État initial : intermission de `intermissionMs` à partir de `now`. */
@@ -74,10 +101,12 @@ export function createGame(now) {
     lastCountdownSec: 0,
     nextWaitingAt: now + RULES.intermissionMs,
     roles: {}, // id -> "hunter" | "runner" | "waiting"
-    leg: 0, // traversées déjà accomplies
-    targetIsB: true, // première traversée : A -> B
+    leg: 0, // traversées déjà accomplies par l'équipe
+    targetIsB: true, // première traversée : nord -> sud
     sides: {}, // id -> dernier côté observé par rapport à la ligne cible
     crossed: {}, // id -> vrai une fois la traversée en cours accomplie
+    crossings: {}, // id -> traversées accomplies par ce joueur
+    catches: {}, // id -> attrapages faits par ce chasseur
     startedAt: 0,
   };
 }
@@ -93,7 +122,11 @@ function syncRoles(game, players) {
     if (!game.roles[id]) game.roles[id] = "waiting";
   }
   for (const id of Object.keys(game.roles)) {
-    if (players.indexOf(id) === -1) delete game.roles[id];
+    if (players.indexOf(id) === -1) {
+      delete game.roles[id];
+      delete game.crossings[id];
+      delete game.catches[id];
+    }
   }
 }
 
@@ -117,6 +150,7 @@ export function pickHunters(ids, count, random) {
  * ------------------------------------------------------------------ */
 
 function startMatch(game, ctx, events) {
+  const arena = ctx.arena;
   const ids = ctx.players.slice();
   const hasRunner = ids.some((id) => game.roles[id] === "runner");
   let hunters;
@@ -148,16 +182,18 @@ function startMatch(game, ctx, events) {
   game.targetIsB = true;
   game.sides = {};
   game.crossed = {};
+  game.crossings = {};
+  game.catches = {};
 
   const runners = ids.filter((id) => game.roles[id] === "runner");
 
   /* Chacun a sa place : centré sur sa ligne, écarté de ses voisins. */
   const placements = {};
-  const hunterSpots = spreadOnLine(ARENA.lines.hunters, hunters.length);
+  const hunterSpots = spreadOnLine(arena.lines.hunters, hunters.length, arena.spreadSpacing);
   hunters.forEach((id, i) => {
     placements[id] = hunterSpots[i];
   });
-  const runnerSpots = spreadOnLine(ARENA.lines.runnersStart, runners.length);
+  const runnerSpots = spreadOnLine(arena.lines.runnersStart, runners.length, arena.spreadSpacing);
   runners.forEach((id, i) => {
     placements[id] = runnerSpots[i];
   });
@@ -169,7 +205,9 @@ function startMatch(game, ctx, events) {
  * Fin de partie
  * ------------------------------------------------------------------ */
 
-function endMatch(game, winner, reason, now, events) {
+function endMatch(game, winner, reason, now, events, players) {
+  /* Le classement est calculé AVANT le remise à zéro des rôles. */
+  const standings = computeStandings(game, players);
   const completedLegs = game.leg;
   game.phase = "intermission";
   game.intermissionEndsAt = now + RULES.intermissionMs;
@@ -183,7 +221,7 @@ function endMatch(game, winner, reason, now, events) {
     for (const id of Object.keys(game.roles)) game.roles[id] = "waiting";
   }
   /* Survivants vainqueurs : les rôles sont conservés (voir startMatch). */
-  events.push({ type: "end", winner, reason, leg: completedLegs });
+  events.push({ type: "end", winner, reason, leg: completedLegs, standings });
 }
 
 /* ------------------------------------------------------------------ *
@@ -194,7 +232,7 @@ function endMatch(game, winner, reason, now, events) {
  * Avance la partie d'un tick.
  *
  * @param game   état muté en place
- * @param ctx    { now, players: string[], positions: {id: [x,y,z]}, random }
+ * @param ctx    { now, players, positions, random, arena }
  * @returns      liste d'événements à appliquer par la couche api
  */
 export function step(game, ctx) {
@@ -230,17 +268,17 @@ function stepIntermission(game, ctx, events) {
 }
 
 function stepRunning(game, ctx, events) {
-  const { now, players, positions } = ctx;
+  const { now, players, positions, arena } = ctx;
 
   /* Les survivants d'abord : sans aucun, la partie est terminée. */
   const runners = players.filter((id) => game.roles[id] === "runner");
   if (runners.length === 0) {
-    endMatch(game, "hunters", "converted", now, events);
+    endMatch(game, "hunters", "converted", now, events, players);
     return;
   }
   /* Trop peu de joueurs : on arrête, les survivants restants gagnent. */
   if (players.length < RULES.minPlayers) {
-    endMatch(game, "runners", "abandoned", now, events);
+    endMatch(game, "runners", "abandoned", now, events, players);
     return;
   }
 
@@ -249,8 +287,8 @@ function stepRunning(game, ctx, events) {
   for (const id of hunters) {
     const pos = positions[id];
     if (!pos) continue;
-    if (pos[2] < ARENA.hunterZMin || pos[2] > ARENA.hunterZMax) {
-      const clamped = Math.min(ARENA.hunterZMax, Math.max(ARENA.hunterZMin, pos[2]));
+    if (pos[2] < arena.hunterZMin || pos[2] > arena.hunterZMax) {
+      const clamped = Math.min(arena.hunterZMax, Math.max(arena.hunterZMin, pos[2]));
       events.push({ type: "confine", id, pos: [pos[0], pos[1], clamped] });
     }
   }
@@ -262,11 +300,11 @@ function stepRunning(game, ctx, events) {
   const alreadyCaught = new Set();
   for (const hunterId of hunters) {
     const hunterPos = positions[hunterId];
-    if (!hunterPos || !inField(hunterPos)) continue;
+    if (!hunterPos || !inField(hunterPos, arena)) continue;
     for (const runnerId of runners) {
       if (alreadyCaught.has(runnerId)) continue;
       const runnerPos = positions[runnerId];
-      if (!runnerPos || !inField(runnerPos)) continue;
+      if (!runnerPos || !inField(runnerPos, arena)) continue;
       if (distanceSq(hunterPos, runnerPos) <= radiusSq) {
         alreadyCaught.add(runnerId);
         caught.push({ runnerId, hunterId });
@@ -276,6 +314,7 @@ function stepRunning(game, ctx, events) {
   }
   for (const hit of caught) {
     game.roles[hit.runnerId] = "hunter";
+    game.catches[hit.hunterId] = (game.catches[hit.hunterId] || 0) + 1;
     delete game.sides[hit.runnerId];
     delete game.crossed[hit.runnerId];
     events.push({ type: "caught", runnerId: hit.runnerId, hunterId: hit.hunterId });
@@ -284,13 +323,13 @@ function stepRunning(game, ctx, events) {
   /* Un dernier survivant touché dans ce tick : victoire des chasseurs. */
   const survivors = players.filter((id) => game.roles[id] === "runner");
   if (survivors.length === 0) {
-    endMatch(game, "hunters", "converted", now, events);
+    endMatch(game, "hunters", "converted", now, events, players);
     return;
   }
 
   /* 2. Traversées : le côté observé change -> la ligne est franchie. */
-  const axis = ARENA.axis;
-  const line = targetLine(game);
+  const axis = arena.axis;
+  const line = targetLine(game, arena);
   for (const id of survivors) {
     const pos = positions[id];
     if (!pos) continue; // joueur en cours de chargement : on le reprendra
@@ -300,6 +339,9 @@ function stepRunning(game, ctx, events) {
     } else if (!game.crossed[id] && side !== game.sides[id]) {
       game.sides[id] = side;
       game.crossed[id] = true;
+      /* La traversée compte pour CE joueur, dès qu'il la fait — même si
+       * les autres n'ont pas fini (il peut être attrapé ensuite). */
+      game.crossings[id] = (game.crossings[id] || 0) + 1;
     }
   }
 
@@ -308,7 +350,7 @@ function stepRunning(game, ctx, events) {
   if (allCrossed) {
     game.leg += 1;
     if (game.leg >= RULES.crossingsToWin) {
-      endMatch(game, "runners", "crossed", now, events);
+      endMatch(game, "runners", "crossed", now, events, players);
       return;
     }
     game.targetIsB = !game.targetIsB;
@@ -317,10 +359,10 @@ function stepRunning(game, ctx, events) {
     /* Les survivants sont déjà à l'endroit où ils viennent d'arriver : on
      * enregistre leur côté par rapport à la NOUVELLE ligne tout de suite,
      * pour ne jamais confondre leur position actuelle avec un franchissement. */
-    const newLine = targetLine(game);
+    const newLine = targetLine(game, arena);
     for (const id of survivors) {
       const pos = positions[id];
-      if (pos) game.sides[id] = sideOf(pos, ARENA.axis, newLine);
+      if (pos) game.sides[id] = sideOf(pos, axis, newLine);
     }
     events.push({ type: "legDone", leg: game.leg });
     return;
@@ -328,6 +370,6 @@ function stepRunning(game, ctx, events) {
 
   /* 3. Garde-fou anti-blocage. */
   if (now - game.startedAt >= RULES.timeLimitMs) {
-    endMatch(game, "runners", "time", now, events);
+    endMatch(game, "runners", "time", now, events, players);
   }
 }

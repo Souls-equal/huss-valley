@@ -17,6 +17,14 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   des chasseurs), après **3 traversées** (victoire des survivants) ou au
   délai de 5 minutes. Tout le monde est renvoyé au spawn, **15 secondes**
   plus tard, une nouvelle partie commence.
+- **Boutique** : vote pour la map de la prochaine partie (The Valley,
+  The Dunes), skins achetés avec le score — **nametag coloré** et
+  **trainée de particules** (visible uniquement pendant les parties).
+- **Score persistant** : +5 par attrapage, puis points de classement en fin
+  de partie (traversées puis attrapages) : 50 / 30 / 20 puis 10. Sauvegardé
+  par joueur (PlayerDb) — il survit aux rechargements.
+- **Pendant une partie, la boutique est entièrement masquée** (aucun bouton,
+  sans exception).
 
 Les règles de travail du projet sont dans [`AGENT_RULES.md`](AGENT_RULES.md) ;
 l'architecture est dans [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
@@ -48,6 +56,23 @@ pas les suivre derrière.
 3. Rejoignez le monde : vous êtes téléporté au spawn. À partir de
    **2 joueurs**, la partie démarre après le compte à rebours de 15 s.
 
+## Boutique et score
+
+Deux catégories dans le shop Bloxd, des tuiles **par joueur** :
+
+| Catégorie | Contenu |
+| --- | --- |
+| `Map Vote` | une tuile par map, bouton gratuit « Vote » — le vote donne la **prochaine** partie (un vote par joueur, révocable ; égalité tirée au hasard, aucun vote = map gardée) |
+| `Skins` | 5 couleurs de nametag (30–60) et 4 trainées de particules (50–80), payées avec le score ; un achat **équipe** directement, re-cliquer déséquipe |
+
+- Les articles n'ont **jamais** de `cost` : le prix est affiché, le débit est
+  fait à la main (« Not enough Score » si le solde manque).
+- **Pendant une partie, toutes les tuiles repassent `hidden: true`** — ni
+  bouton d'achat, ni bouton de suppression, rien. Elles reviennent à la fin.
+- La **trainée** ne se déclenche que pendant les parties (jamais au spawn).
+- Le score s'affiche sur le HUD (devise `score`) et est sauvegardé dans
+  PlayerDb (`hv.score`), les skins dans `hv.skins`.
+
 ## Commandes en jeu
 
 | Commande | Effet |
@@ -69,7 +94,7 @@ npm run watch   # reconstruction automatique
 - `src/core/` est pur (aucun appel à `api`) : c'est ce qui le rend testable.
 - Textes visibles en jeu en **anglais** ; commentaires, commits et docs en
   **français**. Zéro emoji.
-- Bundle limité à **512 000 caractères** (actuellement ~16 k).
+- Bundle limité à **512 000 caractères** (actuellement ~30 k).
 
 ## Règles détaillées
 

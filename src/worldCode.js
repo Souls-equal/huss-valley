@@ -9,7 +9,8 @@
  * `src/config.js`, puis coller le bundle dans F8.
  */
 
-import { onCommand, onPlayerJoin as handlePlayerJoin, onTick } from "./game/match.js";
+import { onCommand, onPlayerJoin as handlePlayerJoin, onPlayerLeave as handlePlayerLeave, onTick } from "./game/match.js";
+import * as shop from "./game/shop.js";
 import { hasApi, reportError } from "./utils/safe.js";
 
 /* Valeur de repli des callbacks : une commande qui lève ne doit pas
@@ -36,6 +37,22 @@ onPlayerJoin = (playerId) => {
     handlePlayerJoin(playerId);
   } catch (error) {
     reportError("onPlayerJoin", error);
+  }
+};
+
+onPlayerLeave = (playerId) => {
+  try {
+    handlePlayerLeave(playerId);
+  } catch (error) {
+    reportError("onPlayerLeave", error);
+  }
+};
+
+onPlayerBoughtShopItem = (playerId, categoryKey, itemKey) => {
+  try {
+    shop.onBought(playerId, categoryKey, itemKey);
+  } catch (error) {
+    reportError("onPlayerBoughtShopItem", error);
   }
 };
 

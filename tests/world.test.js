@@ -37,7 +37,7 @@ function readyWorld(playerIds) {
 
 test("the bundle loads and defines the expected callbacks", () => {
   const world = createWorld();
-  for (const name of ["tick", "onPlayerJoin", "playerCommand"]) {
+  for (const name of ["tick", "onPlayerJoin", "onPlayerLeave", "onPlayerBoughtShopItem", "playerCommand"]) {
     assert.equal(typeof world.callbacks[name], "function", "missing callback: " + name);
   }
 });
@@ -144,7 +144,7 @@ test("a touch converts the runner immediately and ends the match", () => {
   world.tick(2);
 
   assert.match(world.chat(), /P1 was caught and is now a Hunter/);
-  assert.match(world.lastMessageTo("p1"), /You were caught/);
+  assert.match(world.chat(), /You were caught/);
   assert.match(world.chat(), /The Hunters win/);
   /* La partie est finie : les rôles sont remis à zéro pour la suite. */
   assert.equal(world.nametag("p1").subtitle[0].str, "WAITING");
@@ -229,7 +229,7 @@ test("/hv reports the state, /hv start is owner-only", () => {
   assert.match(world.chat(), /The hunt begins/);
 
   world.callbacks.playerCommand("p1", "/hv");
-  assert.match(world.lastMessageTo("p1"), /running, crossing 1\/3/);
+  assert.match(world.lastMessageTo("p1"), /The Valley, crossing 1\/3/);
 
   /* Propriétaire défini : seul p2 peut relancer. */
   world.state.ownerDbId = "db-p2";
@@ -295,4 +295,188 @@ test("the whole loop runs without a single error log", () => {
   world.tick(5);
   assert.match(world.chat(), /The Hunters win/);
   assert.deepEqual(world.state.logs, [], "aucune erreur journalisée");
+});
+
+/* ------------------------------------------------------------------ *
+ * Shop : vote des maps, skins, score, trainees
+ * ------------------------------------------------------------------ */
+
+test("the shop lists map votes and skins for every player", () => {
+  const world = readyWorld(["p1", "p2"]);
+  const items = world.shopItems("p1");
+  const maps = items.filter((i) => i.categoryKey === "hv.mapvote");
+  const skins = items.filter((i) => i.categoryKey === "hv.skins");
+  assert.equal(maps.length, 2, "une tuile par map");
+  assert.equal(skins.length, 9, "5 nametags + 4 trainees");
+
+  /* Catégories configurées avec leur titre. */
+  const cats = world.shopCategories();
+  assert.ok(cats.some(([key]) => key === "hv.mapvote"));
+  assert.ok(cats.some(([key]) => key === "hv.skins"));
+
+  /* Tuile de vote : bouton gratuit, compteur a zero, visible en attente. */
+  const dunes = world.shopItem("p1", "hv.mapvote", "map.dunes");
+  assert.ok(dunes);
+  assert.equal(dunes.hidden, undefined, "visible pendant l'intermission");
+  assert.match(flatten(dunes.buyButtonText), /Vote/);
+  assert.match(flatten(dunes.description), /0 votes/);
+  assert.equal(dunes.cost, undefined, "un vote ne coute rien");
+
+  /* Tuile de skin : prix affiche, jamais de `cost` (debit manuel). */
+  const red = world.shopItem("p1", "hv.skins", "nt.red");
+  assert.match(flatten(red.description), /30 Score/);
+  assert.equal(red.cost, undefined);
+  assert.equal(red.isSelected, false);
+});
+
+test("voting for a map updates every shop and switches the next match", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.buy("p1", "hv.mapvote", "map.dunes");
+  assert.match(world.lastMessageTo("p1"), /Vote recorded for The Dunes/);
+
+  /* Le compteur monte chez TOUS les joueurs. */
+  assert.match(flatten(world.shopItem("p1", "hv.mapvote", "map.dunes").description), /1 vote/);
+  assert.match(flatten(world.shopItem("p2", "hv.mapvote", "map.dunes").description), /1 vote/);
+
+  /* Fin de l'intermission : la partie se joue sur la map gagnante. */
+  world.tick(THROUGH_INTERMISSION);
+  world.callbacks.playerCommand("p1", "/hv");
+  assert.match(world.lastMessageTo("p1"), /The Dunes, crossing 1\/3/);
+});
+
+test("leaving the game clears your vote for the others", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.buy("p1", "hv.mapvote", "map.dunes");
+  assert.match(flatten(world.shopItem("p2", "hv.mapvote", "map.dunes").description), /1 vote/);
+  world.leavePlayer("p1");
+  assert.match(flatten(world.shopItem("p2", "hv.mapvote", "map.dunes").description), /0 votes/);
+});
+
+test("during a match every shop tile is hidden without exception", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(THROUGH_INTERMISSION); // partie en cours
+
+  for (const id of ["p1", "p2"]) {
+    const items = world.shopItems(id);
+    assert.ok(items.length >= 11, "les tuiles existent toujours");
+    for (const item of items) {
+      assert.equal(item.hidden, true, id + ": " + item.itemKey + " doit etre cache");
+    }
+  }
+
+  /* Fin de partie : tout revient, sans rien oublier. */
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  world.movePlayer("p1", [80.5, 33, 91]);
+  world.tick(2);
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  assert.match(world.chat(), /The Runners win/);
+  for (const item of world.shopItems("p1")) {
+    assert.equal(item.hidden, undefined, item.itemKey + " doit etre visible");
+  }
+});
+
+test("catches and final ranking pay score, saved in PlayerDb", () => {
+  const world = readyWorld(["p1", "p2"]);
+  assert.equal(world.currency("p1"), 0);
+  assert.equal(world.currency("p2"), 0);
+
+  world.tick(THROUGH_INTERMISSION);
+  /* p1 (survivant) se fait prendre : +5 pour p2, victoire des chasseurs. */
+  world.movePlayer("p1", [80, 33, 65]);
+  world.tick(2);
+  assert.match(world.chat(), /The Hunters win/);
+  assert.match(world.chat(), /You caught P1 {2}\+5 points/);
+
+  /* Classement : p2 premier (1 attrapage), p1 deuxieme. */
+  assert.match(world.chat(), /Place #1 {2}\+50 points/);
+  assert.match(world.chat(), /Place #2 {2}\+30 points/);
+  assert.equal(world.currency("p2"), 55, "5 d'attrapage + 50 de classement");
+  assert.equal(world.currency("p1"), 30, "30 de classement");
+
+  /* Persiste dans PlayerDb (survit a un rechargement du World Code). */
+  assert.equal(world.dbValue("p2", "hv.score"), 55);
+  assert.equal(world.dbValue("p1", "hv.score"), 30);
+});
+
+test("skins: buy with score, equip, and the name takes the colour", () => {
+  const world = readyWorld(["p1", "p2"]);
+
+  /* Sans points : refuse, rien n'est achete. */
+  world.buy("p1", "hv.skins", "nt.red");
+  assert.match(world.lastMessageTo("p1"), /Not enough Score for Red Name/);
+  assert.match(flatten(world.shopItem("p1", "hv.skins", "nt.red").description), /not enough/);
+  assert.equal(world.currency("p1"), 0);
+
+  /* p1 gagne la partie suivante : 50 points. */
+  world.tick(THROUGH_INTERMISSION);
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  world.movePlayer("p1", [80.5, 33, 91]);
+  world.tick(2);
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  assert.equal(world.currency("p1"), 50);
+
+  /* Achat + equipement immediat. */
+  world.buy("p1", "hv.skins", "nt.red");
+  assert.match(world.lastMessageTo("p1"), /Bought and equipped: Red Name/);
+  assert.equal(world.currency("p1"), 20);
+  const saved = JSON.parse(world.dbValue("p1", "hv.skins"));
+  assert.ok(saved.owned.indexOf("nt.red") !== -1);
+  assert.equal(saved.nt, "nt.red");
+
+  const tile = world.shopItem("p1", "hv.skins", "nt.red");
+  assert.equal(tile.isSelected, true);
+  assert.match(flatten(tile.buyButtonText), /Unequip/);
+  assert.doesNotMatch(flatten(tile.description), /Price/);
+
+  /* Re-cliquer retire, re-re-cliquer remet. */
+  world.buy("p1", "hv.skins", "nt.red");
+  assert.match(world.lastMessageTo("p1"), /Removed: Red Name/);
+  assert.equal(world.shopItem("p1", "hv.skins", "nt.red").isSelected, false);
+  world.buy("p1", "hv.skins", "nt.red");
+  assert.match(world.lastMessageTo("p1"), /Equipped: Red Name/);
+  assert.equal(world.currency("p1"), 20, "un skin possede ne se re-paie jamais");
+
+  /* Le nom prend la couleur au rendu suivant du nametag (depart). */
+  world.tick(THROUGH_INTERMISSION);
+  const tag = world.nametag("p1");
+  assert.equal(tag.content[0].str, "P1");
+  assert.equal(tag.content[0].style.color, "#ff6b6b");
+  /* Le sous-titre de role garde sa propre couleur. */
+  assert.equal(tag.subtitle[0].style.color, "#55ff88");
+});
+
+test("particle trails only emit during matches", () => {
+  const world = readyWorld(["p1", "p2"]);
+
+  /* p1 gagne 50 points puis achete la trainee Spark (50). */
+  world.tick(THROUGH_INTERMISSION);
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  world.movePlayer("p1", [80.5, 33, 91]);
+  world.tick(2);
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  world.buy("p1", "hv.skins", "tr.spark");
+  assert.match(world.lastMessageTo("p1"), /Bought and equipped: Spark Trail/);
+  assert.equal(world.currency("p1"), 0);
+
+  /* Intermission : rien ne part, jamais. */
+  world.tick(100);
+  assert.equal(world.particleBursts().length, 0, "pas de trainee au spawn");
+
+  /* La partie suivante : les salves partent toutes les 250 ms.
+   * (100 ticks d'intermission deja faits sur 300.) */
+  world.tick(210);
+  assert.match(world.chat(), /The hunt begins/);
+  world.tick(12); // 600 ms de partie
+  const bursts = world.particleBursts();
+  assert.ok(bursts.length >= 2, "trainee pendant la partie, au moins 2 salves");
+  assert.equal(bursts[bursts.length - 1].texture, "glint");
+  assert.equal(bursts[bursts.length - 1].manualEmitCount, 5);
+  /* p2 n'a pas de trainee : une seule salve par intervalle. */
+  assert.ok(bursts.length <= 6, "une seule trainee equipee");
 });

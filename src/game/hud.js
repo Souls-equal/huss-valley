@@ -43,12 +43,15 @@ const ROLE_STYLE = {
  * Pose le sous-titre du nametag d'un joueur. `nameTagInfo` attend
  * strictement des `StyledText[]` (jamais d'icône `{ icon }`) : les
  * morceaux sont construits ici, et nulle part ailleurs.
+ *
+ * `nameColour` : couleur de skin posée sur le NOM (le sous-titre de
+ * rôle garde sa couleur — les deux informations restent lisibles).
  */
-export function setNametag(playerId, role) {
+export function setNametag(playerId, role, nameColour) {
   const style = ROLE_STYLE[role] || ROLE_STYLE.waiting;
   const name = getEntityNameSafe(playerId);
   const tag = {
-    content: [bold(name, COLOURS.white)],
+    content: [bold(name, nameColour || COLOURS.white)],
     subtitle: [bold(style.label, style.colour)],
     healthbar: { display: "never" },
   };
@@ -63,9 +66,14 @@ export function setNametag(playerId, role) {
  * Flèche de direction (les survivants savent où courir)
  * ------------------------------------------------------------------ */
 
-/** Pointe la flèche du joueur vers la ligne cible de la traversée. */
-export function targetArrow(playerId, targetIsB) {
-  const point = targetIsB ? ARENA.arrowB : ARENA.arrowA;
+/**
+ * Pointe la flèche du joueur vers la ligne cible de la traversée.
+ * `arena` : arène de la partie en cours (le hall d'accueil reste sur
+ * l'arène par défaut).
+ */
+export function targetArrow(playerId, targetIsB, arena) {
+  const map = arena || ARENA;
+  const point = targetIsB ? map.arrowB : map.arrowA;
   const label = targetIsB ? "FINISH" : "START";
   try {
     api.setDirectionArrow(playerId, ARROW_ID, point, label, false, null);

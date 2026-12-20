@@ -1,14 +1,14 @@
 /* Huss Valley — configuration unique.
  *
  * TOUTES les coordonnées du monde vivent dans ce fichier : le spawn, les
- * murs, les lignes de téléport et les lignes de traversée. Ce sont les
- * seules valeurs à modifier pour installer le jeu dans un monde Bloxd
- * construit à la main (voir README).
+ * murs, les lignes de téléport et les lignes de traversée de CHAQUE map.
+ * Ce sont les seules valeurs à modifier pour installer le jeu dans un monde
+ * Bloxd construit à la main (voir README).
  *
  * Aucun appel à `api` ici : les modules de `src/core/` importent ces
  * constantes pour rester purs et testables.
  *
- * Coordonnées du propriétaire du projet (2026-12-20) :
+ * Coordonnées de "The Valley" (propriétaire, 2026-12-20) :
  *   - mur sud  : (65,38,37) -> (94,33,37)
  *   - mur nord : (65,38,90) -> (94,33,90)
  *   - spawn survivants côté nord : [94.5,33,92.5] -> [66.5,33,92.5]
@@ -18,10 +18,15 @@
  */
 
 /** Point d'attente : où les joueurs sont à chaque connexion et entre deux
- * parties. */
+ * parties. Partagé par toutes les maps. */
 export const SPAWN_POS = [37.5, 43, 62.5];
 
-export const ARENA = {
+/* =====================================================================
+ * GEOMETRIE D'UNE ARÈNE (par map)
+ * ===================================================================== */
+
+/** Géométrie de "The Valley" (map réelle, coordonnées du propriétaire). */
+const VALLEY_ARENA = {
   /* Axe de traversée : les deux murs sont perpendiculaires à z. */
   axis: "z",
 
@@ -63,6 +68,36 @@ export const ARENA = {
 };
 
 /* =====================================================================
+ * MAPS — votées en shop pendant l'intermission
+ * ---------------------------------------------------------------------
+ * Chaque map fournit sa propre géométrie : murs, lignes, flèches. Le code
+ * ne construit rien — donnez les coordonnées de votre décor pour en
+ * ajouter (une entrée = une map, rien d'autre à toucher).
+ * ===================================================================== */
+
+export const MAPS = [
+  {
+    id: "valley",
+    name: "The Valley",
+    /* Image de la tuile de shop (nom de bloc Bloxd). */
+    icon: "Grass Block",
+    arena: VALLEY_ARENA,
+  },
+  {
+    id: "dunes",
+    name: "The Dunes",
+    icon: "Sand",
+    /* TODO(propriétaire) : remplacer par les coordonnées de la map "The
+     * Dunes" — même forme que Valley en attendant (murs, lignes, flèches). */
+    arena: VALLEY_ARENA,
+  },
+];
+
+/** Arène par défaut (tests et premier état). Le jeu courant est choisi
+ * par le vote des joueurs — voir `src/game/maps.js`. */
+export const ARENA = MAPS[0].arena;
+
+/* =====================================================================
  * RÈGLES DE LA PARTIE
  * ===================================================================== */
 
@@ -97,3 +132,69 @@ export const RULES = {
 
 /** Cadence de Bloxd : 20 ticks par seconde (utilisé pour l'affichage HUD). */
 export const TICKS_PER_SECOND = 20;
+
+/* =====================================================================
+ * SCORE (barème léger, choisi par le propriétaire — tout est modifiable)
+ * ===================================================================== */
+
+export const SCORE = {
+  /* Points par survivant attrapé (crédités au chasseur, immédiats). */
+  catch: 5,
+
+  /* Points du classement final : 1er, 2e, 3e… */
+  ranking: [50, 30, 20],
+
+  /* Points de tous les autres participants classés. */
+  participation: 10,
+};
+
+/** Devise native Bloxd (`api.setCurrency`) + clé miroir en PlayerDb. */
+export const CURRENCY = {
+  id: "score",
+  dbKey: "hv.score",
+  icon: "coins",
+  iconColour: "#FFD76A",
+  label: "Score",
+};
+
+/* =====================================================================
+ * SKINS — achetés avec le Score, possédés à vie (PlayerDb)
+ * ===================================================================== */
+
+/** Clé PlayerDb : { owned: string[], nt: string|null, tr: string|null }. */
+export const SKINS_DB_KEY = "hv.skins";
+
+export const SKINS = {
+  /* Couleurs de nom (nametag) : la couleur du NOM du joueur. */
+  nametags: [
+    { id: "nt.red", name: "Red Name", price: 30, colour: "#ff6b6b", image: "Red Wool" },
+    { id: "nt.blue", name: "Blue Name", price: 30, colour: "#6bb6ff", image: "Blue Wool" },
+    { id: "nt.green", name: "Green Name", price: 30, colour: "#6bff9c", image: "Green Wool" },
+    { id: "nt.gold", name: "Gold Name", price: 60, colour: "#ffd76a", image: "Gold Block" },
+    { id: "nt.purple", name: "Purple Name", price: 60, colour: "#c98cff", image: "Purple Wool" },
+  ],
+
+  /* Traînées de particules : visibles UNIQUEMENT pendant les parties. */
+  trails: [
+    { id: "tr.spark", name: "Spark Trail", price: 50, texture: "glint", colour: [255, 215, 100], image: "Glowstone" },
+    { id: "tr.frost", name: "Frost Trail", price: 50, texture: "snowflake", colour: [160, 230, 255], image: "Ice" },
+    { id: "tr.heart", name: "Heart Trail", price: 80, texture: "heart", colour: [255, 120, 170], image: "Pink Wool" },
+    { id: "tr.void", name: "Void Trail", price: 80, texture: "soul_0", colour: [190, 130, 255], image: "Obsidian" },
+  ],
+};
+
+/** Écart entre deux salves de la trainée (pendant les parties seulement). */
+export const TRAIL_INTERVAL_MS = 250;
+
+/* =====================================================================
+ * SHOP
+ * ===================================================================== */
+
+export const SHOP = {
+  mapsCategory: "hv.mapvote",
+  mapsTitle: "Map Vote",
+  mapsDescription: "Vote for the map of the next match.",
+  skinsCategory: "hv.skins",
+  skinsTitle: "Skins",
+  skinsDescription: "Name colours and particle trails, bought with Score.",
+};
