@@ -55,6 +55,8 @@ export function createWorld() {
     playerDb: new Map(),
     /* Salves de particules émises. */
     particles: [],
+    /* Appels setWalkThroughRect : { playerId, pos1, pos2, type }. */
+    walkThrough: [],
   };
 
   const api = {
@@ -169,6 +171,16 @@ export function createWorld() {
     /* --- particules --- */
     playParticleEffect(options) {
       state.particles.push(JSON.parse(JSON.stringify(options)));
+    },
+
+    /* --- murs traversables --- */
+    setWalkThroughRect(playerId, pos1, pos2, type) {
+      state.walkThrough.push({
+        playerId,
+        pos1: [pos1[0], pos1[1], pos1[2]],
+        pos2: [pos2[0], pos2[1], pos2[2]],
+        type,
+      });
     },
   };
 
@@ -299,6 +311,22 @@ export function createWorld() {
     leavePlayer(id) {
       state.players.delete(id);
       if (typeof sandbox.onPlayerLeave === "function") sandbox.onPlayerLeave(id);
+    },
+
+    /** Dernier `type` WalkThroughType appliqué pour ce joueur et le mur
+     * commençant à `wallZ` (37 sud, 90 nord) — `null` = jamais touché. */
+    walkThroughType(playerId, wallZ) {
+      let type = null;
+      for (const entry of state.walkThrough) {
+        if (entry.playerId !== playerId) continue;
+        if (entry.pos1[2] !== wallZ) continue;
+        type = entry.type;
+      }
+      return type;
+    },
+    /** Tous les appels setWalkThroughRect d'un joueur. */
+    walkThroughCalls(playerId) {
+      return state.walkThrough.filter((entry) => entry.playerId === playerId);
     },
   };
 }

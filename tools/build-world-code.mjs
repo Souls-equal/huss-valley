@@ -51,6 +51,7 @@ const REQUIRED_CALLS = [
   "getPlayerDbValue",
   "setPlayerDbValue",
   "playParticleEffect",
+  "setWalkThroughRect",
 ];
 
 function validate(code) {

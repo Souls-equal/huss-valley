@@ -5,13 +5,14 @@
  *   intermission (15 s au spawn)
  *     -> départ : 1 chasseur au hasard, tous les autres survivants
  *     -> les survivants doivent atteindre l'autre ligne ; un toucher les
- *        convertit immédiatement en chasseur (infection)
- *     -> quand tous les survivants restants ont traversé : ligne suivante
- *        (on court dans l'autre sens), les rôles se conservent
- *     -> la partie s'arrête quand il ne reste plus aucun survivant
- *        (victoire des chasseurs), après `crossingsToWin` traversées ou
- *        au délai `timeLimitMs` (victoire des survivants)
- *     -> tp au spawn, 15 s, nouvelle partie
+ *        convertit immédiatement en chasseur (ils chassent dès ce tick)
+ *     -> quand TOUS les survivants ont traversé : repositionnement sur la
+ *        ligne du côté d'arrivée, nouvelle manche dans l'autre sens, les
+ *        chasseurs (y compris les fraîchement attrapés) se re-lignent
+ *     -> la partie ne s'arrête QUE quand tous les survivants sont
+ *        capturés (victoire des chasseurs) — pas de temps limite, pas de
+ *        victoire par traversées
+ *     -> tp au spawn, 15 s, nouvelle partie (tirage au hasard)
  *
  * L'arène vient du contexte (`ctx.arena`) : chaque map a sa géométrie et
  * le vote des joueurs change l'arène d'une partie à l'autre (voir
@@ -60,11 +61,6 @@ export function spreadOnLine(line, count, spacing = 2) {
   return out;
 }
 
-/** Vrai si une position est dans le champ entre les murs de `arena`. */
-export function inField(pos, arena) {
-  return pos[2] >= arena.wallZMin && pos[2] <= arena.wallZMax;
-}
-
 /** Ligne cible de la traversée en cours. */
 export function targetLine(game, arena) {
   return game.targetIsB ? arena.lineB : arena.lineA;
@@ -108,6 +104,7 @@ export function createGame(now) {
     crossings: {}, // id -> traversées accomplies par ce joueur
     catches: {}, // id -> attrapages faits par ce chasseur
     startedAt: 0,
+    arena: null, // arène de la partie en cours (figée au départ)
   };
 }
 
@@ -178,6 +175,7 @@ function startMatch(game, ctx, events) {
 
   game.phase = "running";
   game.startedAt = ctx.now;
+  game.arena = arena; // l'arène ne change qu'au prochain départ
   game.leg = 0;
   game.targetIsB = true;
   game.sides = {};
@@ -197,6 +195,13 @@ function startMatch(game, ctx, events) {
   runners.forEach((id, i) => {
     placements[id] = runnerSpots[i];
   });
+
+  /* Côtés pré-observés depuis les placements : une traversée se détecte
+   * au premier tick suivant, sans tick d'observation. */
+  const firstLine = targetLine(game, arena);
+  for (const id of runners) {
+    game.sides[id] = sideOf(placements[id], arena.axis, firstLine);
+  }
 
   events.push({ type: "start", hunters: hunters.slice(), runners, placements });
 }
@@ -270,41 +275,49 @@ function stepIntermission(game, ctx, events) {
 function stepRunning(game, ctx, events) {
   const { now, players, positions, arena } = ctx;
 
-  /* Les survivants d'abord : sans aucun, la partie est terminée. */
-  const runners = players.filter((id) => game.roles[id] === "runner");
+  /* Les survivants d'abord : sans aucun, tous sont capturés -> fin. */
+  let runners = players.filter((id) => game.roles[id] === "runner");
   if (runners.length === 0) {
     endMatch(game, "hunters", "converted", now, events, players);
     return;
   }
-  /* Trop peu de joueurs : on arrête, les survivants restants gagnent. */
-  if (players.length < RULES.minPlayers) {
-    endMatch(game, "runners", "abandoned", now, events, players);
-    return;
-  }
 
-  /* 0. Murs : un chasseur qui dépasse est rappelé dans l'arène. */
-  const hunters = players.filter((id) => game.roles[id] === "hunter");
-  for (const id of hunters) {
-    const pos = positions[id];
-    if (!pos) continue;
-    if (pos[2] < arena.hunterZMin || pos[2] > arena.hunterZMax) {
-      const clamped = Math.min(arena.hunterZMax, Math.max(arena.hunterZMin, pos[2]));
-      events.push({ type: "confine", id, pos: [pos[0], pos[1], clamped] });
+  /* Plus aucun chasseur en jeu : un survivant prend le relais sur-le-champ
+   * (la partie ne s'arrête que si plus aucun survivant ne reste). */
+  let hunters = players.filter((id) => game.roles[id] === "hunter");
+  if (hunters.length === 0) {
+    const chosen = runners[Math.floor(ctx.random() * runners.length)];
+    game.roles[chosen] = "hunter";
+    delete game.sides[chosen];
+    delete game.crossed[chosen];
+    events.push({ type: "promoted", id: chosen });
+    hunters = [chosen];
+    runners = runners.filter((id) => id !== chosen);
+    if (runners.length === 0) {
+      endMatch(game, "hunters", "converted", now, events, players);
+      return;
     }
   }
 
-  /* 1. Touchers : distance 3D, mais UNIQUEMENT dans le champ entre les
-   * murs — derrière un mur, un survivant n'est jamais touchable. */
+  /* 1. Touchers : distance 3D, mais UNIQUEMENT tant que ni le chasseur ni
+   * le survivant n'a passé la ligne cible. Passé la ligne (zone
+   * d'arrivée) : sécurité totale. Avant (terrain + zone de départ) :
+   * les chasseurs y entrent et y attaquent — le mur ne protège pas de
+   * part et d'autre tant qu'on ne l'a pas franchi. */
+  const axis = arena.axis;
+  const line = targetLine(game, arena);
+  const goalSide = game.targetIsB ? -1 : 1; // côté au-delà de la ligne cible
+  const pastGoal = (pos) => sideOf(pos, axis, line) === goalSide;
   const radiusSq = RULES.tagRadius * RULES.tagRadius;
   const caught = [];
   const alreadyCaught = new Set();
   for (const hunterId of hunters) {
     const hunterPos = positions[hunterId];
-    if (!hunterPos || !inField(hunterPos, arena)) continue;
+    if (!hunterPos || pastGoal(hunterPos)) continue;
     for (const runnerId of runners) {
       if (alreadyCaught.has(runnerId)) continue;
       const runnerPos = positions[runnerId];
-      if (!runnerPos || !inField(runnerPos, arena)) continue;
+      if (!runnerPos || pastGoal(runnerPos)) continue;
       if (distanceSq(hunterPos, runnerPos) <= radiusSq) {
         alreadyCaught.add(runnerId);
         caught.push({ runnerId, hunterId });
@@ -320,7 +333,7 @@ function stepRunning(game, ctx, events) {
     events.push({ type: "caught", runnerId: hit.runnerId, hunterId: hit.hunterId });
   }
 
-  /* Un dernier survivant touché dans ce tick : victoire des chasseurs. */
+  /* Le dernier survivant touché dans ce tick : tous capturés -> fin. */
   const survivors = players.filter((id) => game.roles[id] === "runner");
   if (survivors.length === 0) {
     endMatch(game, "hunters", "converted", now, events, players);
@@ -328,8 +341,6 @@ function stepRunning(game, ctx, events) {
   }
 
   /* 2. Traversées : le côté observé change -> la ligne est franchie. */
-  const axis = arena.axis;
-  const line = targetLine(game, arena);
   for (const id of survivors) {
     const pos = positions[id];
     if (!pos) continue; // joueur en cours de chargement : on le reprendra
@@ -345,31 +356,37 @@ function stepRunning(game, ctx, events) {
     }
   }
 
-  /* Tous les survivants ont traversé : ligne suivante. */
+  /* Tous les survivants ont traversé : la manche est terminée. Tout le
+   * monde est repositionné — survivants sur la ligne du côté d'où ils
+   * viennent, chasseurs (y compris les nouveaux) sur leur ligne — puis
+   * nouvelle manche dans l'autre sens. La partie continue : elle ne
+   * s'arrête que quand tous sont capturés. */
   const allCrossed = survivors.every((id) => game.crossed[id]);
   if (allCrossed) {
     game.leg += 1;
-    if (game.leg >= RULES.crossingsToWin) {
-      endMatch(game, "runners", "crossed", now, events, players);
-      return;
-    }
+    const arrivalLine = game.targetIsB
+      ? arena.lines.runnersOther // arrivée au sud
+      : arena.lines.runnersStart; // arrivée au nord
+    const reposition = {};
+    const runnerSpots = spreadOnLine(arrivalLine, survivors.length, arena.spreadSpacing);
+    survivors.forEach((id, i) => {
+      reposition[id] = runnerSpots[i];
+    });
+    const hunterIds = players.filter((id) => game.roles[id] === "hunter");
+    const hunterSpots = spreadOnLine(arena.lines.hunters, hunterIds.length, arena.spreadSpacing);
+    hunterIds.forEach((id, i) => {
+      reposition[id] = hunterSpots[i];
+    });
     game.targetIsB = !game.targetIsB;
+    /* Côtés pré-observés depuis les COORDONNÉES de repositionnement (les
+     * téléports sont appliqués par la couche api juste après) : le tick
+     * suivant part de la bonne base, sans fausse traversée. */
     game.sides = {};
     game.crossed = {};
-    /* Les survivants sont déjà à l'endroit où ils viennent d'arriver : on
-     * enregistre leur côté par rapport à la NOUVELLE ligne tout de suite,
-     * pour ne jamais confondre leur position actuelle avec un franchissement. */
     const newLine = targetLine(game, arena);
     for (const id of survivors) {
-      const pos = positions[id];
-      if (pos) game.sides[id] = sideOf(pos, axis, newLine);
+      game.sides[id] = sideOf(reposition[id], axis, newLine);
     }
-    events.push({ type: "legDone", leg: game.leg });
-    return;
-  }
-
-  /* 3. Garde-fou anti-blocage. */
-  if (now - game.startedAt >= RULES.timeLimitMs) {
-    endMatch(game, "runners", "time", now, events, players);
+    events.push({ type: "legDone", leg: game.leg, reposition });
   }
 }

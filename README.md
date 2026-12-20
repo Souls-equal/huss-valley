@@ -7,16 +7,21 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
 - Au départ d'une partie : les joueurs sont **étalés sur leurs lignes**
   (centrés, sans superposition), un chasseur au milieu, tous les autres
   survivants d'un côté.
-- Les survivants doivent **traverser l'arène** jusqu'à l'autre côté, puis
-  revenir, et ainsi de suite.
+- Les survivants doivent **traverser l'arène** jusqu'à l'autre côté ;
+  quand **tous** ont traversé, ils sont repositionnés sur la ligne du côté
+  d'arrivée et **une nouvelle manche** commence dans l'autre sens, avec les
+  attrapés de la manche précédente comme chasseurs.
 - Un chasseur qui **touche** un survivant le convertit **immédiatement**
-  en chasseur (infection).
-- **Derrière un mur, personne n'est touchable** : les chasseurs ne
-  franchissent pas les murs et n'attaquent jamais au-delà.
-- La partie s'arrête quand il ne reste **plus aucun survivant** (victoire
-  des chasseurs), après **3 traversées** (victoire des survivants) ou au
-  délai de 5 minutes. Tout le monde est renvoyé au spawn, **15 secondes**
-  plus tard, une nouvelle partie commence.
+  en chasseur (infection) : il chasse dès ce tick, pendant la manche.
+- **Les chasseurs sont libres** : ils entrent dans la zone de départ des
+  survivants dès le lâcher. En revanche, passé la **ligne cible** (zone
+  d'arrivée), le survivant est en sécurité : plus personne n'atteint
+  personne de part et d'autre du mur.
+- **La partie ne s'arrête que quand tous les survivants sont capturés**
+  (victoire des chasseurs) : pas de limite de temps, pas de victoire par
+  traversées. Si plus aucun chasseur n'est en jeu, un survivant prend le
+  relais sur-le-champ. Tout le monde est renvoyé au spawn, **15 secondes**
+  plus tard, une nouvelle partie (tirage au hasard).
 - **Boutique** : vote pour la map de la prochaine partie (The Valley,
   The Dunes), skins achetés avec le score — **nametag coloré** et
   **trainée de particules** (visible uniquement pendant les parties).
@@ -39,13 +44,16 @@ parler. Le monde doit fournir :
 | Spawn lobby (tp à chaque connexion) | `[37.5, 43, 62.5]` |
 | Mur sud (chasseurs bloqués) | `(65,38,37) → (94,33,37)` |
 | Mur nord (chasseurs bloqués) | `(65,38,90) → (94,33,90)` |
-| Ligne de départ des survivants | z = `92.5`, x de `66.5` à `94.5`, y `33` |
-| Ligne de l'autre côté | z = `35.5`, x de `66.5` à `93.5`, y `33` |
+| Ligne de départ des survivants (nord) | z = `92.5`, x de `66.5` à `94.5`, y `33` |
+| Ligne des survivants (sud, arrivée/départ) | z = `35.5`, x de `66.5` à `93.5`, y `33` |
 | Milieu des chasseurs | z = `64`, x de `66.5` à `93.5`, y `33` |
 
-Les survivants passent entre les murs (ou autour de leurs extrémités) ; les
-chasseurs, confinés par le code entre `z = 38.5` et `z = 89.5`, ne peuvent
-pas les suivre derrière.
+**Les deux murs sont en blocs « Invisible Solid »** : ils bloquent tout le
+monde. Le code donne aux **seuls survivants** un `setWalkThroughRect` sur
+chaque mur (deux appels par joueur) — les chasseurs restent bloqués par le
+décor et tournent autour pour rejoindre la zone de départ. Les bornes des
+deux rects vivent dans `src/config.js` (`wallRects`) : à ajuster si le
+décor change.
 
 ## Installer dans Bloxd
 
@@ -99,14 +107,19 @@ npm run watch   # reconstruction automatique
 ## Règles détaillées
 
 - **Conversion immédiate** : un survivant touché devient chasseur sur-le-champ
-  et continue de chasser dans la même partie.
-- **Report des rôles** : quand les survivants gagnent, les chasseurs restent
-  chasseurs à la partie suivante (et inversement) ; après une victoire
-  complète des chasseurs, tout est tiré à nouveau au hasard (1 chasseur).
-- **Traversées** : les lignes de traversée sont les plans des murs — une
-  traversée est accomplie dès qu'on est passé·e de l'aut côté du mur.
-- **Toucher** : distance 3D ≤ `2.2` blocs, **uniquement dans le champ**
-  entre les murs (`37 ≤ z ≤ 90`). Derrière un mur : intouchable.
-- **Confine­ment** : un chasseur dont `z` sort de `[38.5, 89.5]` est
-  rappelé sur la borne la plus proche.
-- **Anti-blocage** : au-delà de 5 minutes, les survivants restants gagnent.
+  et continue de chasser dans la même partie (les attrapés chassent aussi à
+  la manche suivante).
+- **Manches** : les lignes de traversée sont les plans des murs. Quand
+  tous les survivants ont franchi la ligne cible, ils sont repositionnés
+  (étalés) sur la ligne du côté d'où ils viennent, les chasseurs sur leur
+  ligne, et la manche suivante part dans l'autre sens — indéfiniment.
+- **Fin de partie** : uniquement quand **tous** les survivants sont
+  capturés. Aucune limite de temps, aucune victoire par traversées. Si le
+  lobby reste sans aucun chasseur, un survivant est promu dans la foulée.
+- **Toucher** : distance 3D ≤ `2.2` blocs, autorisé **tant que ni le
+  chasseur ni le survivant n'a passé la ligne cible**. Passé la ligne
+  (zone d'arrivée) : plus personne n'atteint personne — le mur reste une
+  barrière d'attaque des deux côtés.
+- **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;
+  seul un survivant reçoit les deux `setWalkThroughRect` (accordés au
+  départ, retirés à la conversion, à la promotion et à la fin de partie).

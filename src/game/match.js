@@ -17,6 +17,7 @@ import * as maps from "./maps.js";
 import * as score from "./score.js";
 import * as shop from "./shop.js";
 import * as skins from "./skins.js";
+import * as walls from "./walls.js";
 
 /** État vivant du serveur (recréé à chaque rechargement du World Code). */
 let game = null;
@@ -55,7 +56,7 @@ export function onTick() {
 
   /* La partie va démarrer ce tick : le vote est décompté AVANT le
    * moteur, pour que l'arène de la nouvelle partie soit déjà la
-   * gagnante (placements, flèches, confinement — tout part de là). */
+   * gagnante (placements, flèches, murs traversables — tout part de là). */
   const startingNow =
     state.phase === "intermission" &&
     players.length >= RULES.minPlayers &&
@@ -133,9 +134,8 @@ function applyEvent(state, event, players) {
       applyCaught(state, event);
       break;
 
-    case "confine":
-      /* Chasseur passé derrière un mur : rappel discret dans l'arène. */
-      hud.teleport(event.id, event.pos);
+    case "promoted":
+      applyPromoted(state, event);
       break;
 
     case "legDone":
@@ -162,16 +162,20 @@ function applyStart(state, event) {
     hud.tell(id, [text("You are a ", COLOURS.soft), bold("HUNTER", COLOURS.hunter), text(" - catch every runner!", COLOURS.soft)]);
     tag(id, "hunter");
     hud.clearArrow(id);
+    /* Le décor reste solide pour un chasseur. */
+    walls.revoke(id, state.arena);
   }
   for (const id of event.runners) {
     hud.teleport(id, event.placements[id]);
     hud.tell(id, [
       text("You are a ", COLOURS.soft),
       bold("RUNNER", COLOURS.runner),
-      text(" - cross the valley " + RULES.crossingsToWin + " times!", COLOURS.soft),
+      text(" - cross the valley without getting caught!", COLOURS.soft),
     ]);
     tag(id, "runner");
     hud.targetArrow(id, state.targetIsB, state.arena);
+    /* Les deux murs sont traversables pour un survivant. */
+    walls.grant(id, state.arena);
   }
 }
 
@@ -189,6 +193,8 @@ function applyCaught(state, event) {
   ]);
   tag(event.runnerId, "hunter");
   hud.clearArrow(event.runnerId);
+  /* Converti : les murs redeviennent solides pour lui. */
+  walls.revoke(event.runnerId, state.arena);
 
   /* Barème : +5 points par attrapage, crédités en direct. */
   if (SCORE.catch > 0) {
@@ -210,9 +216,31 @@ function applyLegDone(state, event) {
       COLOURS.soft,
     ),
   ]);
+  /* Replacer tout le monde pour la nouvelle manche : survivants sur la
+   * ligne du côté d'où ils viennent, chasseurs (y compris les nouveaux)
+   * sur leur ligne. */
+  for (const id of Object.keys(event.reposition || {})) {
+    hud.teleport(id, event.reposition[id]);
+  }
   for (const id of Object.keys(state.roles)) {
     if (state.roles[id] === "runner") hud.targetArrow(id, state.targetIsB, state.arena);
   }
+}
+
+/** Un survivant prend le relais quand plus aucun chasseur n'est en jeu. */
+function applyPromoted(state, event) {
+  hud.announce([
+    bold(safeName(event.id) + " is now a HUNTER!", COLOURS.hunter),
+    text(" No hunter left - the hunt continues!", COLOURS.soft),
+  ]);
+  hud.tell(event.id, [
+    text("No hunter left - you are now a ", COLOURS.soft),
+    bold("HUNTER", COLOURS.hunter),
+    text(".", COLOURS.soft),
+  ]);
+  tag(event.id, "hunter");
+  hud.clearArrow(event.id);
+  walls.revoke(event.id, state.arena);
 }
 
 function applyEnd(state, event, players) {
@@ -226,13 +254,9 @@ function applyEnd(state, event, players) {
       text(" - no runner left!", COLOURS.soft),
     ]);
   } else {
-    const detail =
-      event.reason === "time"
-        ? " - time is up!"
-        : event.reason === "abandoned"
-          ? " - not enough players!"
-          : " - " + event.leg + " crossings completed!";
-    hud.announce([bold("The Runners win", COLOURS.runner), text(detail, COLOURS.soft)]);
+    /* Plus aucun survivant ne gagne jamais : défense contre un état
+     * inattendu. */
+    hud.announce([bold("The Runners win", COLOURS.runner), text(".", COLOURS.soft)]);
   }
 
   /* Barème : points de classement (traversées puis attrapages). */
@@ -254,6 +278,8 @@ function applyEnd(state, event, players) {
     hud.teleport(id, SPAWN_POS);
     const role = state.roles[id] || "waiting";
     tag(id, role);
+    /* Fin de partie : les murs redeviennent solides pour tout le monde. */
+    walls.revoke(id, state.arena);
   }
 }
 
@@ -294,12 +320,11 @@ export function onCommand(playerId, command) {
   const runners = Object.values(state.roles).filter((r) => r === "runner").length;
   const mapName = maps.currentMap().name;
   if (state.phase === "running") {
-    const left = Math.max(0, Math.ceil((RULES.timeLimitMs - (now - state.startedAt)) / 1000));
     hud.tell(playerId, [
       bold("Huss Valley", COLOURS.announce),
       text(
-        " - " + mapName + ", crossing " + (state.leg + 1) + "/" + RULES.crossingsToWin +
-          ", hunters " + hunters + ", runners " + runners + ", " + left + "s left",
+        " - " + mapName + ", crossing " + (state.leg + 1) +
+          ", hunters " + hunters + ", runners " + runners,
         COLOURS.soft,
       ),
     ]);

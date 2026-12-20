@@ -5,7 +5,7 @@
  * de ticks.
  */
 
-import { ARENA, RULES, SPAWN_POS } from "../config.js";
+import { ARENA, SPAWN_POS } from "../config.js";
 import { COLOURS, bold, say, sayAll, text } from "../utils/text.js";
 import { getEntityNameSafe, reportError } from "../utils/safe.js";
 
@@ -121,13 +121,6 @@ export function clearRightInfo(playerId) {
   setRightInfo(playerId, "");
 }
 
-function formatLeft(ms) {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const min = Math.floor(total / 60);
-  const sec = total % 60;
-  return min + ":" + (sec < 10 ? "0" : "") + sec;
-}
-
 /**
  * Met à jour le panneau de tous les joueurs, au plus une fois par seconde.
  * En intermission, le panneau est rendu une seule fois puis vidé.
@@ -136,24 +129,19 @@ export function updateHud(game, players, now) {
   if (game.phase === "running") {
     if (now - updateHud.lastMs < 1_000) return;
     updateHud.lastMs = now;
-    const left = RULES.timeLimitMs - (now - game.startedAt);
     for (const id of players) {
       const role = game.roles[id];
       if (role === "hunter") {
         setRightInfo(id, [
           bold("HUNTER", COLOURS.hunter, { fontSize: "18px" }),
           text("Catch every runner", COLOURS.soft, { fontSize: "14px" }),
-          text(formatLeft(left) + " left", COLOURS.muted, { fontSize: "13px" }),
+          text("No time limit", COLOURS.muted, { fontSize: "13px" }),
         ]);
       } else if (role === "runner") {
         setRightInfo(id, [
           bold("RUNNER", COLOURS.runner, { fontSize: "18px" }),
-          text(
-            "Crossing " + (game.leg + 1) + " of " + RULES.crossingsToWin,
-            COLOURS.soft,
-            { fontSize: "14px" },
-          ),
-          text(formatLeft(left) + " left", COLOURS.muted, { fontSize: "13px" }),
+          text("Crossing " + (game.leg + 1), COLOURS.soft, { fontSize: "14px" }),
+          text("Don't get caught", COLOURS.muted, { fontSize: "13px" }),
         ]);
       } else {
         setRightInfo(id, [

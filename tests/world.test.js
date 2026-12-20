@@ -81,7 +81,7 @@ test("match start: countdown, teleports, roles and HUD", () => {
   assert.equal(world.nametag("p1").subtitle[0].str, "RUNNER");
   assert.equal(world.nametag("p2").subtitle[0].str, "HUNTER");
   assert.match(flatten(world.hud("p1")), /RUNNER/);
-  assert.match(flatten(world.hud("p1")), /Crossing 1 of 3/);
+  assert.match(flatten(world.hud("p1")), /Crossing 1/);
 
   /* Le survivant voit la flèche vers l'autre côté (le mur sud). */
   const arrow = world.arrow("p1");
@@ -109,31 +109,35 @@ test("players are spread on their lines, centred and apart", () => {
   }
 });
 
-test("three crossings win the match for the runners", () => {
+test("each completed crossing repositions everyone and the match goes on", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION);
 
-  world.movePlayer("p1", [80.5, 33, 36]); // derrière le mur sud
+  /* Manche 1 : p1 franchit le mur sud. */
+  world.movePlayer("p1", [80.5, 33, 36]);
   world.tick(2);
   assert.match(world.chat(), /Crossing 1 complete/);
   assert.match(world.chat(), /Run back to the start/);
+  /* Repositionnés : survivant sur la ligne d'arrivée (sud), chasseur au
+   * milieu. */
+  assert.deepEqual(world.player("p1").pos, [80, 33, 35.5]);
+  assert.deepEqual(world.player("p2").pos, [80, 33, 64]);
   assert.equal(world.arrow("p1").text, "START");
 
-  world.movePlayer("p1", [80.5, 33, 91]); // derrière le mur nord
+  /* Manche 2 : retour au nord. */
+  world.movePlayer("p1", [80.5, 33, 91]);
   world.tick(2);
   assert.match(world.chat(), /Crossing 2 complete/);
+  assert.deepEqual(world.player("p1").pos, [80.5, 33, 92.5]);
   assert.equal(world.arrow("p1").text, "FINISH");
 
+  /* Manche 3 : la partie ne se termine PAS au bout de N traversées. */
   world.movePlayer("p1", [80.5, 33, 36]);
   world.tick(2);
-  assert.match(world.chat(), /The Runners win/);
-  assert.match(world.chat(), /3 crossings completed/);
-
-  /* Tout le monde est renvoyé au spawn, le HUD est vidé. */
-  assert.deepEqual(world.player("p1").pos, SPAWN_POS);
-  assert.deepEqual(world.player("p2").pos, SPAWN_POS);
-  assert.equal(world.hud("p1"), null);
-  assert.equal(world.arrow("p1"), null);
+  assert.match(world.chat(), /Crossing 3 complete/);
+  assert.doesNotMatch(world.chat(), /The Runners win/);
+  assert.deepEqual(world.player("p1").pos, [80, 33, 35.5]);
+  assert.match(flatten(world.hud("p1")), /RUNNER/, "toujours en partie");
 });
 
 test("a touch converts the runner immediately and ends the match", () => {
@@ -171,18 +175,20 @@ test("no tag through a wall: behind is always safe", () => {
   assert.equal(world.nametag("p1").subtitle[0].str, "RUNNER");
 });
 
-test("a hunter past a wall is pulled back into the arena", () => {
+test("hunters roam free and tag runners in the start zone", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION);
 
-  world.movePlayer("p2", [80, 33, 95]); // derrière le mur nord
+  /* Rien ne ramène plus le chasseur : il entre dans la zone de départ. */
+  world.movePlayer("p2", [80, 33, 95]);
   world.tick(2);
-  assert.equal(world.player("p2").pos[2], ARENA.hunterZMax);
-  assert.equal(world.player("p2").pos[0], 80);
+  assert.equal(world.player("p2").pos[2], 95, "aucun confinement");
 
-  world.movePlayer("p2", [80, 33, 10]); // derrière le mur sud
+  /* Le survivant relâché en zone de départ n'y est pas en sécurité. */
+  world.movePlayer("p1", [80.5, 33, 92.5]);
+  world.movePlayer("p2", [80.5, 33, 92]);
   world.tick(2);
-  assert.equal(world.player("p2").pos[2], ARENA.hunterZMin);
+  assert.match(world.chat(), /P1 was caught/);
 });
 
 test("a player joining mid-match waits at the spawn", () => {
@@ -199,21 +205,18 @@ test("a player joining mid-match waits at the spawn", () => {
   assert.deepEqual(world.player("p3").pos, SPAWN_POS, "l'attente ne doit jamais entrer dans l'arène");
 });
 
-test("roles carry over to the next match after a runner win", () => {
+test("after everyone is captured the next match redraws the roles", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION);
-  /* p2 chasseur : il doit le rester à la partie suivante. */
-  world.movePlayer("p1", [80.5, 33, 36]);
+  /* p2 chasseur : p1 est pris, victoire des chasseurs. */
+  world.movePlayer("p1", [80, 33, 65]);
   world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 91]);
-  world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 36]);
-  world.tick(2);
-  assert.match(world.chat(), /The Runners win/);
+  assert.match(world.chat(), /The Hunters win/);
 
+  /* Nouvelle partie : tirage au hasard complet (random 0.5 -> p2). */
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.chat(), /The hunt begins/);
-  assert.deepEqual(world.player("p2").pos, HUNTER_MID, "le chasseur est conservé");
+  assert.deepEqual(world.player("p2").pos, HUNTER_MID, "p2 re-chasseur par tirage");
   assert.deepEqual(world.player("p1").pos, RUNNER_NORTH);
   assert.equal(world.lastMessageTo("p2"), "You are a HUNTER - catch every runner!");
 });
@@ -229,7 +232,7 @@ test("/hv reports the state, /hv start is owner-only", () => {
   assert.match(world.chat(), /The hunt begins/);
 
   world.callbacks.playerCommand("p1", "/hv");
-  assert.match(world.lastMessageTo("p1"), /The Valley, crossing 1\/3/);
+  assert.match(world.lastMessageTo("p1"), /The Valley, crossing 1,/);
 
   /* Propriétaire défini : seul p2 peut relancer. */
   world.state.ownerDbId = "db-p2";
@@ -275,22 +278,24 @@ test("no emoji anywhere, and every name tag is strict StyledText", () => {
 test("the whole loop runs without a single error log", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION);
-  /* Confinement du chasseur en cours de partie. */
+  /* Le chasseur va et vient dans la zone de départ : aucun rappel. */
   world.movePlayer("p2", [80, 33, 95]);
   world.tick(2);
-  assert.equal(world.player("p2").pos[2], ARENA.hunterZMax);
+  assert.equal(world.player("p2").pos[2], 95);
   world.movePlayer("p2", HUNTER_MID);
   world.tick(1);
-  /* Trois traversées -> victoire des survivants -> nouvelle partie. */
+  /* Deux manches avec repositionnements, la partie continue. */
   world.movePlayer("p1", [80.5, 33, 36]);
   world.tick(5);
   world.movePlayer("p1", [80.5, 33, 91]);
   world.tick(5);
-  world.movePlayer("p1", [80.5, 33, 36]);
+  assert.doesNotMatch(world.chat(), /The Runners win/);
+  /* Conversion -> victoire des chasseurs -> nouvelle partie. */
+  world.movePlayer("p1", [80, 33, 65]);
+  world.tick(5);
+  assert.match(world.chat(), /The Hunters win/);
   world.tick(THROUGH_INTERMISSION);
-  assert.match(world.chat(), /The Runners win/);
   assert.match(world.chat(), /The hunt begins/);
-  /* Conversion -> victoire des chasseurs. */
   world.movePlayer("p1", [80, 33, 65]);
   world.tick(5);
   assert.match(world.chat(), /The Hunters win/);
@@ -341,7 +346,7 @@ test("voting for a map updates every shop and switches the next match", () => {
   /* Fin de l'intermission : la partie se joue sur la map gagnante. */
   world.tick(THROUGH_INTERMISSION);
   world.callbacks.playerCommand("p1", "/hv");
-  assert.match(world.lastMessageTo("p1"), /The Dunes, crossing 1\/3/);
+  assert.match(world.lastMessageTo("p1"), /The Dunes, crossing 1,/);
 });
 
 test("leaving the game clears your vote for the others", () => {
@@ -364,14 +369,10 @@ test("during a match every shop tile is hidden without exception", () => {
     }
   }
 
-  /* Fin de partie : tout revient, sans rien oublier. */
-  world.movePlayer("p1", [80.5, 33, 36]);
+  /* Fin de partie (tous capturés) : tout revient, sans rien oublier. */
+  world.movePlayer("p1", [80, 33, 65]);
   world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 91]);
-  world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 36]);
-  world.tick(2);
-  assert.match(world.chat(), /The Runners win/);
+  assert.match(world.chat(), /The Hunters win/);
   for (const item of world.shopItems("p1")) {
     assert.equal(item.hidden, undefined, item.itemKey + " doit etre visible");
   }
@@ -409,20 +410,17 @@ test("skins: buy with score, equip, and the name takes the colour", () => {
   assert.match(flatten(world.shopItem("p1", "hv.skins", "nt.red").description), /not enough/);
   assert.equal(world.currency("p1"), 0);
 
-  /* p1 gagne la partie suivante : 50 points. */
+  /* p1 se fait attraper : 30 points (2e du classement). */
   world.tick(THROUGH_INTERMISSION);
-  world.movePlayer("p1", [80.5, 33, 36]);
+  world.movePlayer("p1", [80, 33, 65]);
   world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 91]);
-  world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 36]);
-  world.tick(2);
-  assert.equal(world.currency("p1"), 50);
+  assert.match(world.chat(), /The Hunters win/);
+  assert.equal(world.currency("p1"), 30);
 
   /* Achat + equipement immediat. */
   world.buy("p1", "hv.skins", "nt.red");
   assert.match(world.lastMessageTo("p1"), /Bought and equipped: Red Name/);
-  assert.equal(world.currency("p1"), 20);
+  assert.equal(world.currency("p1"), 0);
   const saved = JSON.parse(world.dbValue("p1", "hv.skins"));
   assert.ok(saved.owned.indexOf("nt.red") !== -1);
   assert.equal(saved.nt, "nt.red");
@@ -438,7 +436,7 @@ test("skins: buy with score, equip, and the name takes the colour", () => {
   assert.equal(world.shopItem("p1", "hv.skins", "nt.red").isSelected, false);
   world.buy("p1", "hv.skins", "nt.red");
   assert.match(world.lastMessageTo("p1"), /Equipped: Red Name/);
-  assert.equal(world.currency("p1"), 20, "un skin possede ne se re-paie jamais");
+  assert.equal(world.currency("p1"), 0, "un skin possede ne se re-paie jamais");
 
   /* Le nom prend la couleur au rendu suivant du nametag (depart). */
   world.tick(THROUGH_INTERMISSION);
@@ -452,17 +450,17 @@ test("skins: buy with score, equip, and the name takes the colour", () => {
 test("particle trails only emit during matches", () => {
   const world = readyWorld(["p1", "p2"]);
 
-  /* p1 gagne 50 points puis achete la trainee Spark (50). */
+  /* p1 est chasseur (tirage) : il attrape p2 -> 55 points, puis
+   * achete la trainee Spark (50). */
+  world.setRandom(0.1); // -> p1 chasseur au tirage
   world.tick(THROUGH_INTERMISSION);
-  world.movePlayer("p1", [80.5, 33, 36]);
+  world.movePlayer("p2", [80, 33, 65]); // p1 au milieu, sur sa ligne
   world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 91]);
-  world.tick(2);
-  world.movePlayer("p1", [80.5, 33, 36]);
-  world.tick(2);
+  assert.match(world.chat(), /The Hunters win/);
+  assert.equal(world.currency("p1"), 55, "5 d'attrapage + 50 de classement");
   world.buy("p1", "hv.skins", "tr.spark");
   assert.match(world.lastMessageTo("p1"), /Bought and equipped: Spark Trail/);
-  assert.equal(world.currency("p1"), 0);
+  assert.equal(world.currency("p1"), 5);
 
   /* Intermission : rien ne part, jamais. */
   world.tick(100);
@@ -479,4 +477,59 @@ test("particle trails only emit during matches", () => {
   assert.equal(bursts[bursts.length - 1].manualEmitCount, 5);
   /* p2 n'a pas de trainee : une seule salve par intervalle. */
   assert.ok(bursts.length <= 6, "une seule trainee equipee");
+});
+
+/* ------------------------------------------------------------------ *
+ * Murs traversables et relais du chasseur
+ * ------------------------------------------------------------------ */
+
+test("walk-through walls: granted to runners, never for hunters", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(THROUGH_INTERMISSION); // random 0.5 -> p1 survivant, p2 chasseur
+
+  /* Départ : les deux murs traversables pour le survivant (type 1 =
+   * CAN_WALK_THROUGH), solides pour le chasseur (2 = DEFAULT). */
+  assert.equal(world.walkThroughType("p1", 37), 1, "mur sud traversable");
+  assert.equal(world.walkThroughType("p1", 90), 1, "mur nord traversable");
+  assert.equal(world.walkThroughType("p2", 37), 2, "mur sud solide");
+  assert.equal(world.walkThroughType("p2", 90), 2, "mur nord solide");
+
+  /* Conversion en cours de partie : les murs redeviennent solides. */
+  world.movePlayer("p1", [80, 33, 65]);
+  world.tick(2);
+  assert.match(world.chat(), /The Hunters win/);
+  assert.equal(world.walkThroughType("p1", 37), 2, "ex-survivant bloqué");
+  assert.equal(world.walkThroughType("p1", 90), 2);
+
+  /* Partie suivante : p1 redevient survivant, les murs re-traversables. */
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.chat(), /The hunt begins/);
+  assert.equal(world.walkThroughType("p1", 37), 1, "redevenu survivant");
+  assert.equal(world.walkThroughType("p1", 90), 1);
+});
+
+test("if the hunter leaves mid-match, a runner takes over", () => {
+  const world = readyWorld(["p1", "p2", "p3"]);
+  world.tick(THROUGH_INTERMISSION); // p2 chasseur, p1 et p3 survivants
+
+  /* On écarte p1 pour que le relais ne se transforme pas en toucher. */
+  world.movePlayer("p1", [70, 33, 92.5]);
+  world.tick(1);
+
+  world.leavePlayer("p2");
+  world.tick(2);
+  assert.match(world.chat(), /is now a HUNTER/);
+  assert.doesNotMatch(world.chat(), /The Hunters win/, "la partie continue");
+
+  /* Un des survivants chasse maintenant, l'autre court encore. */
+  const promoted = ["p1", "p3"].find(
+    (id) => world.nametag(id).subtitle[0].str === "HUNTER",
+  );
+  const runner = promoted === "p1" ? "p3" : "p1";
+  assert.ok(promoted, "un survivant a pris le relais");
+  assert.equal(world.nametag(runner).subtitle[0].str, "RUNNER");
+
+  /* Le relais perd la traversée des murs, le survivant la garde. */
+  assert.equal(world.walkThroughType(promoted, 37), 2, "relais : mur solide");
+  assert.equal(world.walkThroughType(runner, 37), 1, "survivant : mur traversable");
 });
