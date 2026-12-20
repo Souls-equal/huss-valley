@@ -1,0 +1,49 @@
+/* Huss Valley — World Code (point d'entrée unique).
+ *
+ * Ce fichier définit les callbacks Bloxd.io et délègue toute la logique aux
+ * modules `src/core` (pur), `src/game` (API) et `src/utils`.
+ * Bundlé en un seul script autonome dans `world-code/worldCode.js` via
+ * `npm run build` (limite moteur Bloxd : 512 000 caractères).
+ *
+ * Installation : voir README.md — remplir les coordonnées dans
+ * `src/config.js`, puis coller le bundle dans F8.
+ */
+
+import { onCommand, onPlayerJoin as handlePlayerJoin, onTick } from "./game/match.js";
+import { hasApi, reportError } from "./utils/safe.js";
+
+/* Valeur de repli des callbacks : une commande qui lève ne doit pas
+ * couper le reste du World Code. */
+if (hasApi("setCallbackValueFallback")) {
+  try {
+    api.setCallbackValueFallback("playerCommand", undefined);
+  } catch (_) {
+    /* Optionnel. */
+  }
+}
+
+/* Boucle de jeu : 20 fois par seconde, le moteur avance d'un tick. */
+tick = () => {
+  try {
+    onTick();
+  } catch (error) {
+    reportError("tick", error);
+  }
+};
+
+onPlayerJoin = (playerId) => {
+  try {
+    handlePlayerJoin(playerId);
+  } catch (error) {
+    reportError("onPlayerJoin", error);
+  }
+};
+
+playerCommand = (playerId, command) => {
+  try {
+    return onCommand(playerId, command);
+  } catch (error) {
+    reportError("playerCommand", error);
+    return undefined;
+  }
+};

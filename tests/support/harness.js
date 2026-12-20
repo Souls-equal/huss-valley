@@ -1,0 +1,197 @@
+/*
+ * Le banc d'essai du bundle.
+ *
+ * `world-code/worldCode.js` est chargé dans un contexte `vm` avec une fausse
+ * `api` qui imite Bloxd : joueurs, positions, messages, nametags, flèches et
+ * panneau HUD. C'est exactement le fichier qui sera collé dans F8, exécuté
+ * avec une vraie boucle de ticks.
+ *
+ * Limite assumée : la physique est simulée (un joueur ne bouge que si le
+ * test le déplace). Ce banc vérifie la LOGIQUE du jeu, pas le rendu du moteur.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export const BUNDLE = path.join(ROOT, "world-code", "worldCode.js");
+
+/** Extrait tout le texte brut d'une chaîne ou d'un `CustomTextStyling`. */
+export function flatten(parts) {
+  if (parts === null || parts === undefined) return "";
+  if (typeof parts === "string") return parts;
+  if (Array.isArray(parts)) return parts.map(flatten).join("");
+  if (typeof parts === "object") {
+    if (typeof parts.str === "string") return parts.str;
+    return "";
+  }
+  return String(parts);
+}
+
+/** Un monde Bloxd minimal mais suffisant pour jouer une partie. */
+export function createWorld() {
+  const state = {
+    clock: 1_000_000,
+    players: new Map(),
+    messages: [],
+    logs: [],
+    /* Nametags vus par tout le monde : [entityId, setting, value]. */
+    entitySettings: [],
+    /* Panneau HUD : [playerId, option, value]. */
+    clientOptions: [],
+    /* Flèches de direction. */
+    directionArrows: [],
+    directionCleared: [],
+    random: 0.5,
+    ownerDbId: null,
+  };
+
+  const api = {
+    ownerDbId: null,
+
+    log(message) {
+      state.logs.push(String(message));
+    },
+    now() {
+      return state.clock;
+    },
+
+    /* --- joueurs --- */
+    getPlayerIds() {
+      return Array.from(state.players.keys());
+    },
+    playerIsInGame(id) {
+      return state.players.has(id);
+    },
+    getEntityName(id) {
+      const found = state.players.get(id);
+      return found ? found.name : null;
+    },
+    getPosition(id) {
+      const found = state.players.get(id);
+      return found ? found.pos.slice() : null;
+    },
+    setPosition(id, x, y, z) {
+      const found = state.players.get(id);
+      if (!found) return;
+      const pos = Array.isArray(x) ? [x[0], x[1], x[2]] : [x, y, z];
+      found.pos = pos.slice();
+      found.teleports.push(pos.slice());
+    },
+    checkValid(id) {
+      return state.players.has(id);
+    },
+    getPlayerDbId(id) {
+      return "db-" + id;
+    },
+
+    /* --- interface --- */
+    sendMessage(playerId, parts) {
+      state.messages.push({ playerId, text: flatten(parts) });
+    },
+    broadcastMessage(parts) {
+      state.messages.push({ playerId: null, text: flatten(parts) });
+    },
+    setClientOption(playerId, option, value) {
+      state.clientOptions.push([playerId, option, value]);
+    },
+    setClientOptions(playerId, options) {
+      for (const key of Object.keys(options)) state.clientOptions.push([playerId, key, options[key]]);
+    },
+    setClientOptionToDefault(playerId, option) {
+      state.clientOptions.push([playerId, option, null]);
+    },
+    setTargetedPlayerSettingForEveryone(entityId, setting, value) {
+      state.entitySettings.push([entityId, setting, value]);
+    },
+    setDirectionArrow(playerId, id, position, text, showDistance, style) {
+      state.directionArrows.push({ playerId, id, position, text, showDistance, style });
+    },
+    clearDirectionArrow(playerId, id) {
+      state.directionCleared.push([playerId, id]);
+    },
+  };
+
+  /* `Math.random` contrôlé : le tirage des chasseurs doit être prévisible. */
+  const math = Object.create(Math);
+  math.random = () => state.random;
+
+  const sandbox = {
+    api,
+    Math: math,
+    Date: { now: () => state.clock },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(BUNDLE, "utf8"), sandbox, { filename: "worldCode.js" });
+
+  return {
+    api,
+    state,
+    callbacks: sandbox,
+
+    addPlayer(id, name, pos) {
+      state.players.set(id, { name, pos: pos.slice(), teleports: [] });
+    },
+    removePlayer(id) {
+      state.players.delete(id);
+    },
+    movePlayer(id, pos) {
+      const found = state.players.get(id);
+      if (found) found.pos = pos.slice();
+    },
+    player(id) {
+      return state.players.get(id) || null;
+    },
+
+    /** Avance l'horloge et fait tourner la boucle de ticks. */
+    tick(times) {
+      for (let i = 0; i < (times || 1); i++) {
+        state.clock += 50;
+        sandbox.tick();
+      }
+    },
+
+    /** Tout le chat, une ligne par message. */
+    chat() {
+      return state.messages.map((m) => m.text).join("\n");
+    },
+    /** Dernier message reçu par ce joueur (`null` = diffusion). */
+    lastMessageTo(playerId) {
+      for (let i = state.messages.length - 1; i >= 0; i--) {
+        const m = state.messages[i];
+        if (m.playerId === playerId) return m.text;
+      }
+      return null;
+    },
+
+    /** Nametag vu par tout le monde pour cette entité (dernier en date). */
+    nametag(id) {
+      let tag = null;
+      for (const [entityId, setting, value] of state.entitySettings) {
+        if (entityId === id && setting === "nameTagInfo") tag = value;
+      }
+      return tag;
+    },
+    /** Texte du panneau HUD d'un joueur (dernier en date, null = vidé). */
+    hud(playerId) {
+      let value = null;
+      for (const [id, option, v] of state.clientOptions) {
+        if (id === playerId && option === "RightInfoText") value = v;
+      }
+      return value;
+    },
+    /** Flèche active d'un joueur (dernier en date, null = aucune). */
+    arrow(playerId) {
+      let found = null;
+      for (const entry of state.directionArrows) {
+        if (entry.playerId === playerId) found = entry;
+      }
+      for (const [id] of state.directionCleared) {
+        if (id === playerId) found = null;
+      }
+      return found;
+    },
+  };
+}
