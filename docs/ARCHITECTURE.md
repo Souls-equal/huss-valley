@@ -1,7 +1,7 @@
 # Architecture — la boucle de partie
 
-**Statut : livré.** 6 modules de jeu, 1 module pur, 43 tests verts, bundle
-de ~30 k caractères sur les 512 k autorisés.
+**Statut : livré.** 7 modules de jeu, 1 module pur, 45 tests verts, bundle
+de ~31 k caractères sur les 512 k autorisés.
 
 Ce document décrit ce qui existe, pas ce qui est prévu : toute divergence
 entre ce texte et le code est un défaut du texte.
@@ -30,6 +30,7 @@ src/game/shop.js     tuiles du shop par joueur (vote des maps + skins)
 src/game/maps.js     votes en cours, arène courante, décompte avant le départ
 src/game/skins.js    skins possédés/équipés, trainées de particules
 src/game/score.js    devise `score` (HUD) + miroir PlayerDb `hv.score`
+src/game/walls.js    setWalkThroughRect : les murs traversables survivants
 src/utils/safe.js    enveloppes défensives, horloge, joueurs en ligne
 src/utils/text.js    mise en forme des messages (morceaux stylés)
 src/worldCode.js     callbacks Bloxd (tick, onPlayerJoin, onPlayerLeave,
@@ -50,50 +51,65 @@ intermission (15 s au spawn, compte à rebours des 5 dernières secondes)
     │                               départ : l'arène gagnante devient celle
     │                               de la partie qui commence
     ▼
-start : rôles tirés (ou reportés), TOUT LE MONDE téléporté et étalé
+start : rôles tirés, TOUT LE MONDE téléporté et étalé
     │   survivants -> ligne nord (z = 92.5), centrés, écartés de 2 blocs
     │   chasseurs  -> milieu   (z = 64),  idem
+    │   murs : les survivants reçoivent les 2 rects traversables,
+    │          les chasseurs non (le décor les bloque)
     │   shop entier -> hidden: true (pendant la partie, aucun bouton)
     ▼
 running, à chaque tick (20/s) :
-    0. confinement : un chasseur hors [38.5 ; 89.5] est rappelé
-    1. touchers     : distance 3D ≤ 2.2, seulement DANS le champ
-    2. traversées   : le côté observé change -> franchissement du mur
-    3. garde-fou    : 5 minutes -> les survivants gagnent
+    0. relais      : sans aucun chasseur, un survivant est promu
+    1. touchers    : distance 3D ≤ 2.2, tant que PERSONNE n'a passé
+                     la ligne cible (passé la ligne : sécurité)
+    2. traversées  : le côté observé change -> franchissement du mur
+    3. manche finie (tous les survivants ont traversé) :
+         repositionnement (survivants -> ligne du côté d'arrivée,
+         chasseurs -> leur ligne) + flip de la cible, et la partie
+         CONTINUE — elle n'a qu'une seule condition de fin
     ▼
-end : message du vainqueur, flèches levées, tout le monde au spawn
-    └──> intermission (15 s) -> nouvelle partie
+end (uniquement si plus aucun survivant) :
+    message du vainqueur, points de classement, murs solides pour tous,
+    flèches levées, tout le monde au spawn
+    └──> intermission (15 s) -> nouvelle partie (tirage au hasard)
 ```
 
-### Fin de partie (dans cet ordre)
+### Fin de partie
 
 | Condition | Vainqueur | Raison |
 | --- | --- | --- |
-| plus aucun survivant | chasseurs | `converted` |
-| moins de 2 joueurs | survivants | `abandoned` |
-| `crossingsToWin` traversées | survivants | `crossed` |
-| `timeLimitMs` écoulé | survivants | `time` |
+| plus aucun survivant (tous capturés) | chasseurs | `converted` |
 
-## 4. Les murs : deux règles, deux mécaniques
+C'est la **seule** fin : pas de limite de temps, pas de victoire par
+traversées, pas d'abandon. Si les chasseurs disparaissent (déconnexion),
+un survivant est promu dans le même tick (`promoted`) — la partie reprend
+ou se termine si le promu était le dernier survivant.
 
-Les murs (`z = 37` et `z = 90`) ne sont pas lus dans le monde : ce sont des
-**constantes** que le propriétaire a fournies, et le moteur les fait respecter
-de deux façons différentes :
+## 4. Les murs : solides pour tous, traversables pour les survivants
 
-1. **Confine­ment des chasseurs** — un chasseur dont `z` sort de
-   `[38.5 ; 89.5]` reçoit un événement `confine` avec la borne la plus
-   proche. La couche API téléporte. Les survivants, eux, ne sont jamais
-   confinés : ils passent entre les murs ou autour de leurs extrémités.
-2. **Zone d'attaque** — un toucher n'a lieu que si le chasseur **et** le
-   survivant sont dans le champ (`37 ≤ z ≤ 90`). Un survivant plaque contre
-   le mur, de l'autre côté du chasseur, est intouchable : « attaquer
-   derrière » est impossible, même à 1 bloc de distance.
+Les deux murs (`z = 37` et `z = 90`) sont des **blocs « Invisible Solid »**
+posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
+— il n'y a plus aucun confinement à téléporter.
+
+1. **Traversée** — `src/game/walls.js` appelle `setWalkThroughRect(joueur,
+   pos1, pos2, type)` une fois par mur : `CAN_WALK_THROUGH` (1) pour les
+   survivants, jamais pour les chasseurs. Accordé au départ de la partie,
+   retiré à la conversion (`caught`), à la promotion (`promoted`) et à la
+   fin (`end`). Les deux rects (`wallRects`) vivent dans `src/config.js`.
+2. **Attaque** — un toucher n'a lieu que si **ni le chasseur ni le
+   survivant n'a passé la ligne cible** (le plan du mur visé) :
+   - côté de la ligne cible (terrain + zone de départ) : attaque libre —
+     les chasseurs y entrent et y chassent ;
+   - au-delà de la ligne (zone d'arrivée) : plus personne n'atteint
+     personne, même à 1 bloc — le mur reste une barrière d'attaque.
 
 Les **lignes de traversée sont les plans des murs eux-mêmes** : le côté
 observé d'un survivant par rapport à `lineB = 37` (ou `lineA = 90`) change
 quand il est passé·e de l'autre côté — il n'y a donc pas de « ligne atteinte
 mais pas encore comptée » : dès qu'on est derrière le mur, la traversée est
-comptée.
+comptée. Les côtés sont **pré-observés** au départ et à chaque
+repositionnement (depuis les coordonnées cibles), pour éviter les fausses
+traversées juste après un téléport.
 
 ## 5. L'étalage des joueurs
 
@@ -114,10 +130,10 @@ appliqué par la couche API : le jeu ne devine jamais une position au tick.
 | --- | --- |
 | `countdown {sec}` | annonce « Match starts in N » |
 | `waiting {have, need}` | annonce « Waiting for players » |
-| `start {hunters, runners, placements}` | téléports étalés, rôle personnalisé, nametag, flèche |
-| `caught {runnerId, hunterId}` | annonce + message au converti + nametag chasseur + **+5 points** au chasseur |
-| `confine {id, pos}` | téléport de rappel dans l'arène |
-| `legDone {leg}` | annonce « Crossing N complete », flèche inversée |
+| `start {hunters, runners, placements}` | téléports étalés, murs traversables des survivants, rôle, nametag, flèche |
+| `caught {runnerId, hunterId}` | annonce + message au converti + nametag chasseur + murs solides + **+5 points** au chasseur |
+| `promoted {id}` | annonce du relais, nametag chasseur, murs solides |
+| `legDone {leg, reposition}` | annonce « Crossing N complete », téléports de repositionnement, flèche inversée |
 | `end {winner, reason, leg, standings}` | annonce du vainqueur, **points de classement**, flèches levées, tp spawn, shop visible à nouveau |
 
 Le moteur tient aussi deux compteurs par joueur, remis à zéro au départ de
@@ -135,17 +151,20 @@ calculé **avant** la remise à zéro des rôles ; la couche API crédite les
 points (`SCORE.ranking` : 50 / 30 / 20, puis `SCORE.participation` : 10)
 et les annonce joueur par joueur.
 
-## 7. Les rôles et leur report
+## 7. Les rôles, les manches et le relais
 
 - **Conversion immédiate** : `caught` passe le survivant en chasseur dans
-  l'état, sur-le-champ — il chasse dès ce tick suivant.
-- **Report entre parties** (`RULES.carryOverRoles`) :
-  - victoire des **survivants** → les rôles sont conservés à la partie
-    suivante (la loupe continue de se propager) ;
-  - victoire des **chasseurs** (plus aucun survivant) → les rôles sont
-    remis à `waiting` et tout est **tiré au hasard** (1 chasseur) au
-    départ suivant — sinon la partie suivante commencerait sans aucun
-    survivant.
+  l'état, sur-le-champ — il chasse dès ce tick, y compris pendant la
+  manche en cours ; il repart comme chasseur à la manche suivante.
+- **Manches** : quand tous les survivants ont traversé, chacun est
+  repositionné (étalé) sur la ligne du côté d'où il vient, les chasseurs
+  (y compris les fraîchement attrapés) sur leur ligne, la cible change de
+  côté — et la partie continue, pour toujours.
+- **Relais** (`promoted`) : sans aucun chasseur en jeu, un survivant est
+  promu dans le même tick ; s'il était le dernier, tout le monde est
+  capturé et la partie s'arrête.
+- **Entre deux parties** : une fin de partie remet tous les rôles à
+  `waiting` et la partie suivante **retire au hasard** (1 chasseur).
 - Un joueur qui rejoint en cours de partie est `waiting` : tp au spawn, il
   joue la prochaine.
 
@@ -184,10 +203,12 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
 
 ## 9. Ce qui n'a pas été vérifié en jeu
 
-- Le confinement et la zone d'attaque reposent sur les coordonnées fournies
-  (plans `z = 37` et `z = 90`) : si le décor change, seul `src/config.js`
-  doit bouger.
-- La physique (course, portée réelle d'un toucher, passages entre les murs)
-  n'est pas simulée par le banc d'essai : les positions sont déplacées à la
-  main par les tests. Un essai en vrai monde reste à faire, avec deux
-  comptes.
+- Les rects traversables (`wallRects`) et les plans d'attaque reposent sur
+  les coordonnées fournies (murs `z = 37` et `z = 90`) : si le décor
+  change, seul `src/config.js` doit bouger. Le comportement exact de
+  `setWalkThroughRect` (voxels partiellement couverts) reste à confirmer
+  en jeu avec les blocs réellement posés.
+- La physique (course, portée réelle d'un toucher, passages à travers les
+  murs) n'est pas simulée par le banc d'essai : les positions sont
+  déplacées à la main par les tests. Un essai en vrai monde reste à faire,
+  avec deux comptes.

@@ -9,8 +9,8 @@
  * constantes pour rester purs et testables.
  *
  * Coordonnées de "The Valley" (propriétaire, 2026-12-20) :
- *   - mur sud  : (65,38,37) -> (94,33,37)
- *   - mur nord : (65,38,90) -> (94,33,90)
+ *   - mur sud  : (65,38,37) -> (94,33,37)   [Invisible Solid, traversable
+ *   - mur nord : (65,38,90) -> (94,33,90)    par les survivants seulement]
  *   - spawn survivants côté nord : [94.5,33,92.5] -> [66.5,33,92.5]
  *   - spawn survivants côté sud : [66.5,33,35.5] -> [93.5,33,35.5]
  *   - milieu des chasseurs       : [93.5,33,64]  -> [66.5,33,64]
@@ -30,29 +30,33 @@ const VALLEY_ARENA = {
   /* Axe de traversée : les deux murs sont perpendiculaires à z. */
   axis: "z",
 
-  /* Plans des deux murs. Les chasseurs ne les franchissent pas et n'attaquent
-   * jamais au-delà : tout ce qui est hors de [wallZMin, wallZMax] est hors
-   * champ pour un chasseur (« derrière »). */
-  wallZMin: 37,
-  wallZMax: 90,
-
-  /* Bornes de confinement des chasseurs : rappel immédiat dans l'arène,
-   * avec une demi-marge pour ne pas les téléporter dans la pierre. */
-  hunterZMin: 38.5,
-  hunterZMax: 89.5,
-
   /* Lignes de traversée = plans des murs : une traversée est accomplie
    * quand on est passé·e de l'autre côté du mur. lineA = mur nord (côté
-   * départ des survivants), lineB = mur sud (première cible). */
+   * départ des survivants), lineB = mur sud (première cible).
+   *
+   * Derrière la ligne cible (côté d'arrivée), le survivant est en
+   * sécurité : plus personne ne peut l'atteindre (voir engine). */
   lineA: 90,
   lineB: 37,
+
+  /* Blocs "Invisible Solid" posés sur les deux murs par le propriétaire :
+   * ils bloquent TOUT le monde. Chaque entrée est un rect accordé aux
+   * SEULS survivants via `setWalkThroughRect` (deux appels, voir
+   * src/game/walls.js) — les chasseurs restent bloqués.
+   * Bloc n entier = [n, n+1] ; les bornes couvrent le mur entier
+   * (x 65..94, y 33..38, épaisseur 1) avec une marge d'air inoffensive. */
+  wallRects: [
+    { pos1: [65, 33, 37], pos2: [95, 39, 38] }, /* mur sud  (z = 37) */
+    { pos1: [65, 33, 90], pos2: [95, 39, 91] }, /* mur nord (z = 90) */
+  ],
 
   /* Lignes de téléport : on étale les joueurs dessus, centrés et sans
    * superposition (voir `spreadOnLine`). */
   lines: {
-    /* Survivants : départ au nord, vers l'autre côté. */
+    /* Survivants : départ au nord (première manche) et ligne d'arrivée
+     * au sud. Après chaque traversée complète, les survivants sont
+     * repositionnés SUR la ligne du côté où ils viennent d'arriver. */
     runnersStart: { y: 33, z: 92.5, x1: 66.5, x2: 94.5 },
-    /* L'autre côté des survivants (repère, pas de téléport). */
     runnersOther: { y: 33, z: 35.5, x1: 66.5, x2: 93.5 },
     /* Chasseurs : au milieu du terrain. */
     hunters: { y: 33, z: 64, x1: 66.5, x2: 93.5 },
@@ -109,19 +113,13 @@ export const RULES = {
   initialChasers: 1,
 
   /* Distance (en blocs, en 3D) à laquelle un toucher convertit un
-   * survivant en chasseur. Ne s'applique QUE dans le champ entre les
-   * murs : derrière un mur, personne n'est touchable. */
+   * survivant en chasseur. Possible partout SAUF passé la ligne cible :
+   * dans la zone d'arrivée, le survivant est en sécurité, et un chasseur
+   * qui s'y trouve n'atteint personne (le mur reste une barrière). */
   tagRadius: 2.2,
-
-  /* Traversées (allers simple) à réussir pour gagner la partie. */
-  crossingsToWin: 3,
 
   /* Temps d'attente au spawn entre deux parties. */
   intermissionMs: 15_000,
-
-  /* Garde-fou anti-blocage : passé ce délai, les survivants restants
-   * gagnent la partie. */
-  timeLimitMs: 300_000,
 
   /* Les rôles se conservent d'une partie à la suivante quand des
    * survivants ont gagné (la loupe continue de se propager) ; après une

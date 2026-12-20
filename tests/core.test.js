@@ -18,7 +18,6 @@ import {
   createGame,
   distanceSq,
   forceStart,
-  inField,
   pickHunters,
   sideOf,
   spreadOnLine,
@@ -61,10 +60,22 @@ test("geometry helpers", () => {
   assert.equal(sideOf([0, 0, 37], "z", ARENA.lineB), 1);
   assert.equal(sideOf([0, 0, 91], "z", ARENA.lineA), 1);
   assert.equal(distanceSq([0, 0, 0], [3, 4, 0]), 25);
-  assert.ok(inField([80, 33, 64], ARENA));
-  assert.ok(!inField([80, 33, 36], ARENA), "derrière le mur sud");
-  assert.ok(!inField([80, 33, 91], ARENA), "derrière le mur nord");
 });
+
+/** Joue `count` manches complètes (le survivant court d'un mur à
+ * l'autre) et renvoie tous les événements. Les côtés sont pré-observés
+ * par le moteur : un seul tick par franchissement. */
+function playLegs(game, count) {
+  const hunter = HUNTER_MID.slice(); // repositionné au milieu à chaque manche
+  let now = INTERMISSION_END + 50;
+  const events = [];
+  for (let i = 0; i < count; i++) {
+    const target = game.targetIsB ? [80.5, 33, 36] : [80.5, 33, 91];
+    events.push(...step(game, ctx({ now, positions: { p1: target, p2: hunter } })));
+    now += 50;
+  }
+  return events;
+}
 
 test("spreadOnLine centres players without overlapping them", () => {
   const line = ARENA.lines.runnersStart; // x 66.5 -> 94.5, longueur 28
@@ -181,10 +192,10 @@ test("outside the radius nothing happens", () => {
   assert.equal(game.phase, "running");
 });
 
-test("no tag through a wall: behind is always safe", () => {
+test("no tag through a wall: past the line the survivor is safe", () => {
   const { game } = startGame();
-  /* Le survivant est à 1.6 bloc du chasseur, mais de l'AUTRE CÔTÉ du mur
-   * sud : le toucher ne doit pas compter. */
+  /* Le survivant est à 1.6 bloc du chasseur, mais DÉJÀ passé la ligne
+   * cible (mur sud) : zone d'arrivée, intouchable. */
   const positions = {
     p1: [80, 33, 36.9],
     p2: [80, 33, 38.5],
@@ -194,43 +205,42 @@ test("no tag through a wall: behind is always safe", () => {
   assert.equal(game.phase, "running");
 });
 
-test("a hunter outside the field cannot tag either", () => {
+test("hunters may enter the start zone and tag runners there", () => {
   const { game } = startGame();
-  const positions = {
-    p1: [80, 33, 89.5], // dans le champ
-    p2: [80, 33, 91], // derrière le mur nord (sera rappelé)
-  };
-  const events = step(game, ctx({ now: INTERMISSION_END + 50, positions }));
-  assert.equal(events.filter((e) => e.type === "caught").length, 0);
-  const confine = events.find((e) => e.type === "confine");
-  assert.ok(confine, "le chasseur doit être rappelé dans l'arène");
-  assert.deepEqual(confine.pos, [80, 33, 89.5]);
+  /* Rien ne confine plus le chasseur : il entre dans la zone de départ
+   * (au-delà du mur nord) et y attaque — les survivants y sont relâchés
+   * sans protection. */
+  const roam = step(
+    game,
+    ctx({ now: INTERMISSION_END + 50, positions: { p1: [80.5, 33, 92.5], p2: [80, 33, 95] } }),
+  );
+  assert.equal(roam.filter((e) => e.type === "confine").length, 0, "plus de confinement");
+  assert.equal(roam.filter((e) => e.type === "caught").length, 0, "trop loin pour l'instant");
+
+  const close = step(
+    game,
+    ctx({ now: INTERMISSION_END + 100, positions: { p1: [80.5, 33, 92.5], p2: [80.5, 33, 92] } }),
+  );
+  assert.equal(close.filter((e) => e.type === "caught").length, 1, "touché en zone de départ");
 });
 
-test("hunters are confined between the walls", () => {
+test("no tag across the target line: past it, nobody reaches anyone", () => {
   const { game } = startGame();
-  let events = step(
+  /* Chasseur passé la ligne (collé au mur sud, en zone d'arrivée) à
+   * 1 bloc d'un survivant qui court encore : le mur reste une barrière. */
+  const events = step(
     game,
-    ctx({ now: INTERMISSION_END + 50, positions: { p1: RUNNER_NORTH, p2: [80, 33, 95] } }),
+    ctx({ now: INTERMISSION_END + 50, positions: { p1: [80, 33, 38.5], p2: [80, 33, 36.5] } }),
   );
-  let confine = events.find((e) => e.type === "confine");
-  assert.ok(confine);
-  assert.equal(confine.pos[2], ARENA.hunterZMax);
+  assert.equal(events.filter((e) => e.type === "caught").length, 0);
 
-  events = step(
+  /* Réciproquement : survivant déjà passé la ligne, chasseur de
+   * l'autre côté du mur, à 1 bloc — toujours rien. */
+  const events2 = step(
     game,
-    ctx({ now: INTERMISSION_END + 100, positions: { p1: RUNNER_NORTH, p2: [80, 33, 12] } }),
+    ctx({ now: INTERMISSION_END + 100, positions: { p1: [80, 33, 36.5], p2: [80, 33, 37.5] } }),
   );
-  confine = events.find((e) => e.type === "confine");
-  assert.ok(confine);
-  assert.equal(confine.pos[2], ARENA.hunterZMin);
-
-  /* Dans les bornes : pas de rappel. */
-  events = step(
-    game,
-    ctx({ now: INTERMISSION_END + 150, positions: { p1: RUNNER_NORTH, p2: HUNTER_MID } }),
-  );
-  assert.equal(events.filter((e) => e.type === "confine").length, 0);
+  assert.equal(events2.filter((e) => e.type === "caught").length, 0);
 });
 
 test("one hunter cannot catch the same runner twice in a tick", () => {
@@ -252,131 +262,121 @@ test("one hunter cannot catch the same runner twice in a tick", () => {
   assert.equal(events.filter((e) => e.type === "caught").length, 1);
 });
 
-test("crossing behind a wall completes a leg, then the target flips", () => {
+test("a completed crossing repositions everyone for the next round", () => {
   const { game } = startGame();
   const hunter = HUNTER_MID.slice();
 
-  /* Premier tick : le côté du survivant est observé (post-téléport). */
-  step(game, ctx({ now: INTERMISSION_END + 50, positions: { p1: RUNNER_NORTH, p2: hunter } }));
-  assert.equal(game.leg, 0);
-
-  /* Il franchit le mur sud (z < 37). */
-  const after1 = step(game, ctx({ now: INTERMISSION_END + 100, positions: { p1: [80.5, 33, 36], p2: hunter } }));
+  /* Il franchit le mur sud (z < 37) : manche terminée. */
+  const after1 = step(game, ctx({ now: INTERMISSION_END + 50, positions: { p1: [80.5, 33, 36], p2: hunter } }));
   assert.equal(after1.filter((e) => e.type === "legDone").length, 1);
   assert.equal(game.leg, 1);
   assert.equal(game.targetIsB, false); // on repart vers le mur nord
+  assert.equal(game.crossings.p1, 1, "traversée créditée");
 
-  /* Puis il franchit le mur nord (z > 90). */
-  step(game, ctx({ now: INTERMISSION_END + 150, positions: { p1: [80.5, 33, 36], p2: hunter } }));
-  const after2 = step(game, ctx({ now: INTERMISSION_END + 200, positions: { p1: [80.5, 33, 91], p2: hunter } }));
-  assert.equal(after2.filter((e) => e.type === "legDone").length, 1);
+  /* Repositionnement : survivant SUR la ligne du côté d'arrivée (sud),
+   * chasseur sur sa ligne — le tout appliqué par la couche api. */
+  const leg1 = after1.find((e) => e.type === "legDone");
+  assert.deepEqual(leg1.reposition.p1, [80, 33, 35.5]);
+  assert.deepEqual(leg1.reposition.p2, [80, 33, 64]);
+
+  /* Manche 2 : le retour au nord, depuis la ligne sud. */
+  const after2 = step(
+    game,
+    ctx({ now: INTERMISSION_END + 100, positions: { p1: leg1.reposition.p1, p2: leg1.reposition.p2 } }),
+  );
+  assert.equal(after2.filter((e) => e.type === "legDone").length, 0, "tick de re-observation");
+
+  const after3 = step(game, ctx({ now: INTERMISSION_END + 150, positions: { p1: [80.5, 33, 91], p2: hunter } }));
+  const leg2 = after3.find((e) => e.type === "legDone");
+  assert.ok(leg2, "retour au nord compté");
   assert.equal(game.leg, 2);
   assert.equal(game.targetIsB, true);
+  assert.equal(game.crossings.p1, 2);
+  assert.deepEqual(leg2.reposition.p1, [80.5, 33, 92.5]);
+  assert.equal(game.phase, "running", "la partie continue");
 });
 
-test("runners win after the configured number of crossings", () => {
+test("crossings never end the match: it goes on until all are caught", () => {
   const { game } = startGame();
-  const hunter = HUNTER_MID.slice();
-  let now = INTERMISSION_END + 50;
-  const stepAt = (pos) => {
-    const events = step(game, ctx({ now, positions: { p1: pos, p2: hunter } }));
-    now += 50;
-    return events;
-  };
-  stepAt(RUNNER_NORTH); // observation
-  let end = null;
-  for (const pos of [
-    [80.5, 33, 36],
-    [80.5, 33, 91],
-    [80.5, 33, 36],
-  ]) {
-    for (const event of stepAt(pos)) if (event.type === "end") end = event;
-  }
-  assert.ok(end, "les survivants doivent gagner après " + RULES.crossingsToWin + " traversées");
-  assert.equal(end.winner, "runners");
-  assert.equal(end.reason, "crossed");
-  assert.equal(game.phase, "intermission");
+  const events = playLegs(game, 5);
+  assert.equal(game.leg, 5, "cinq manches jouées");
+  assert.equal(game.crossings.p1, 5);
+  assert.equal(events.filter((e) => e.type === "end").length, 0, "aucune fin par traversée");
+  assert.equal(game.phase, "running");
 });
 
-test("time limit: the remaining runners win", () => {
-  const { game } = startGame();
-  const events = step(
-    game,
-    ctx({
-      now: INTERMISSION_END + RULES.timeLimitMs + 1,
-      positions: { p1: RUNNER_NORTH, p2: HUNTER_MID },
-    }),
-  );
-  const end = events.find((e) => e.type === "end");
-  assert.ok(end);
-  assert.equal(end.winner, "runners");
-  assert.equal(end.reason, "time");
-});
-
-test("roles carry over after a runner win, reset after a hunter win", () => {
-  /* Victoire des survivants : le chasseur reste chasseur. */
+test("everyone captured: the match ends and the next one redraws roles", () => {
   const { game } = startGame();
   assert.equal(game.roles.p2, "hunter");
-  const hunter = HUNTER_MID.slice();
-  let now = INTERMISSION_END + 50;
-  step(game, ctx({ now, positions: { p1: RUNNER_NORTH, p2: hunter } }));
-  now += 50;
-  for (const pos of [
-    [80.5, 33, 36],
-    [80.5, 33, 91],
-    [80.5, 33, 36],
-  ]) {
-    step(game, ctx({ now, positions: { p1: pos, p2: hunter } }));
-    now += 50;
-  }
-  assert.equal(game.phase, "intermission");
-  assert.equal(game.roles.p2, "hunter", "rôle conservé après victoire des survivants");
 
-  /* Nouvelle partie : mêmes rôles (report), pas de tirage. */
+  /* Le dernier survivant est touché : victoire des chasseurs. */
+  const events = step(
+    game,
+    ctx({ now: INTERMISSION_END + 50, positions: { p1: [80, 33, 65], p2: HUNTER_MID } }),
+  );
+  const end = events.find((e) => e.type === "end");
+  assert.ok(end, "tous capturés -> fin");
+  assert.equal(end.winner, "hunters");
+  assert.equal(end.reason, "converted");
+  assert.equal(game.phase, "intermission");
+  for (const id of Object.keys(game.roles)) assert.equal(game.roles[id], "waiting");
+
+  /* Nouvelle partie : tirage au hasard complet (random 0.5 -> p2). */
   const restart = step(game, ctx({ now: game.intermissionEndsAt }));
   assert.equal(restart[0].type, "start");
   assert.deepEqual(restart[0].hunters, ["p2"]);
-
-  /* Victoire des chasseurs : tout est tiré à nouveau au hasard. */
-  const { game: g2 } = startGame();
-  const events = step(
-    g2,
-    ctx({
-      now: INTERMISSION_END + 50,
-      positions: { p1: HUNTER_MID, p2: HUNTER_MID },
-    }),
-  );
-  assert.ok(events.find((e) => e.type === "end" && e.winner === "hunters"));
-  for (const id of Object.keys(g2.roles)) assert.equal(g2.roles[id], "waiting");
-  const restart2 = step(g2, ctx({ now: g2.intermissionEndsAt }));
-  assert.equal(restart2[0].type, "start");
-  /* random() = 0.5 -> p2 chasseur à nouveau, mais par tirage cette fois. */
-  assert.deepEqual(restart2[0].hunters, ["p2"]);
+  assert.equal(restart[0].runners.length, 1);
 });
 
-test("a player who joins mid-match waits; a player who leaves is forgotten", () => {
-  const { game } = startGame();
+test("a player who joins mid-match waits; a leaving hunter is replaced", () => {
+  const { game } = startGame(); // random 0.5 sur [p1,p2,p3] -> p2 chasseur
+  const players = ["p1", "p2", "p3"];
   const now = INTERMISSION_END + 50;
   const positions = {
     p1: RUNNER_NORTH,
     p2: HUNTER_MID,
-    p3: SPAWN_POS,
+    p3: [70, 33, 92.5], // loin de p1 : le relais ne doit pas toucher
   };
 
   /* Arrivée en cours de partie : en attente, sans toucher aux rôles. */
-  step(game, ctx({ now, players: ["p1", "p2", "p3"], positions }));
+  step(game, ctx({ now, players, positions }));
   assert.equal(game.roles.p3, "waiting");
   assert.equal(game.roles.p1, "runner");
+  assert.equal(game.roles.p2, "hunter");
 
-  /* Départ du chasseur ET du compagnon : plus assez de joueurs, la
-   * partie s'arrête (les survivants restants gagnent). */
-  const events = step(game, ctx({ now: now + 50, players: ["p1"], positions }));
+  /* On fabrique un deuxième survivant déjà en jeu (p3 était arrivé en
+   * attente) pour observer le relais sans fin immédiate. */
+  game.roles.p3 = "runner";
+
+  /* Le chasseur quitte : un survivant prend le relais sur-le-champ, la
+   * partie continue — elle ne s'arrête que si plus aucun survivant
+   * ne reste. */
+  const events = step(
+    game,
+    ctx({ now: now + 50, players: ["p1", "p3"], positions }),
+  );
+  const promoted = events.find((e) => e.type === "promoted");
+  assert.ok(promoted, "un survivant doit remplacer le chasseur parti");
+  assert.ok(promoted.id === "p1" || promoted.id === "p3");
+  assert.equal(game.roles[promoted.id], "hunter");
+  const stillRunner = promoted.id === "p1" ? "p3" : "p1";
+  assert.equal(game.roles[stillRunner], "runner");
+  assert.equal(events.filter((e) => e.type === "end").length, 0, "la partie continue");
+  assert.equal("p2" in game.roles, false, "le parti est oublié");
+});
+
+test("the last runner alone is promoted, then the match ends", () => {
+  const { game } = startGame(); // p2 chasseur, p1 survivant ; p2 part
+  const events = step(
+    game,
+    ctx({ now: INTERMISSION_END + 50, players: ["p1"], positions: { p1: RUNNER_NORTH } }),
+  );
+  const promoted = events.find((e) => e.type === "promoted");
+  assert.ok(promoted, "relais du dernier survivant");
+  assert.equal(promoted.id, "p1");
   const end = events.find((e) => e.type === "end");
-  assert.ok(end);
-  assert.equal(end.winner, "runners");
-  assert.equal(end.reason, "abandoned");
-  assert.equal("p2" in game.roles, false);
-  assert.equal("p3" in game.roles, false);
+  assert.ok(end, "personne à courir -> tous capturés");
+  assert.equal(end.winner, "hunters");
 });
 
 test("standings: crossings first, then catches, ties keep player order", () => {
@@ -411,41 +411,34 @@ test("standings: crossings first, then catches, ties keep player order", () => {
 
 test("crossings and catches are counted, and the end event carries the standings", () => {
   const { game } = startGame();
-  const hunter = HUNTER_MID.slice();
-  let now = INTERMISSION_END + 50;
-  const stepAt = (pos) => {
-    const events = step(game, ctx({ now, positions: { p1: pos, p2: hunter } }));
-    now += 50;
-    return events;
-  };
-
-  stepAt(RUNNER_NORTH); // observation du côté
-  stepAt([80.5, 33, 36]); // franchit le mur sud
-  assert.equal(game.crossings.p1, 1, "traversée créditée à celles qui la fait");
+  playLegs(game, 2);
+  assert.equal(game.crossings.p1, 2, "deux traversées créditées");
   assert.ok(!game.crossings.p2, "le chasseur ne traverse pas");
   assert.ok(!game.catches.p2, "aucun attrapage pour l'instant");
 
-  let end = null;
-  for (const pos of [
-    [80.5, 33, 91],
-    [80.5, 33, 36],
-  ]) {
-    for (const event of stepAt(pos)) if (event.type === "end") end = event;
-  }
-  assert.ok(end, "la partie doit se terminer");
-  assert.equal(game.crossings.p1, 3);
+  /* La partie ne finit pas au bout de N traversées : on attrape le
+   * dernier survivant pour la terminer. */
+  const events = step(
+    game,
+    ctx({ now: INTERMISSION_END + 500, positions: { p1: [80, 33, 65], p2: HUNTER_MID } }),
+  );
+  const end = events.find((e) => e.type === "end");
+  assert.ok(end, "tous capturés -> fin");
+  assert.equal(game.catches.p2, 1);
 
   /* L'événement `end` porte le classement complet, calculé avant la
-   * remise à zéro des rôles. */
+   * remise à zéro des rôles : d'abord les traversées, puis les
+   * attrapages. */
   assert.equal(end.standings.length, 2);
   const [first, second] = end.standings;
   assert.equal(first.id, "p1");
   assert.equal(first.rank, 1);
-  assert.equal(first.crossings, 3);
+  assert.equal(first.crossings, 2);
   assert.equal(first.catches, 0);
   assert.equal(first.points, SCORE.ranking[0]);
   assert.equal(second.id, "p2");
   assert.equal(second.rank, 2);
+  assert.equal(second.catches, 1);
   assert.equal(second.points, SCORE.ranking[1]);
 });
 
