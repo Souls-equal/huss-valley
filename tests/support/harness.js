@@ -181,9 +181,26 @@ export function createWorld() {
 
     /* --- particules --- */
     playParticleEffect(options) {
+      /* TempParticleSystemOpts : tous les champs sont requis (la doc) —
+       * un champ manquant lèverait dans le vrai Bloxd. */
+      const required = [
+        "texture", "minLifeTime", "maxLifeTime", "minEmitPower", "maxEmitPower",
+        "minSize", "maxSize", "gravity", "velocityGradients", "colorGradients",
+        "blendMode", "dir1", "dir2", "pos1", "pos2", "manualEmitCount", "hideDist",
+      ];
+      for (const key of required) {
+        if (options[key] === undefined) {
+          throw new Error("playParticleEffect : champ requis manquant — " + key);
+        }
+      }
       state.particles.push(JSON.parse(JSON.stringify(options)));
     },
     applyImpulse(id, x, y, z) {
+      for (const value of [x, y, z]) {
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+          throw new Error("applyImpulse : impulse non numérique — " + value);
+        }
+      }
       state.impulses.push([id, x, y, z]);
     },
 
