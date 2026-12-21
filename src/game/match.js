@@ -67,69 +67,144 @@ export function onDamage(attackingPlayer, damagedPlayer) {
  * Esquive des survivants (`onPlayerClick`)
  * ------------------------------------------------------------------ */
 
-/* Clic dans le monde : un survivant non gelé s'élance vers le point
- * cliqué — impulsion horizontale vers le clic (`yImpulse = 0`, le y ne
- * change pas), train de particules derrière lui, puis
- * `RULES.dashCooldownMs` de recharge. Les chasseurs ne dashent pas, et
- * un joueur gelé (attente du choix, survivant qui attend son hero)
- * non plus. */
-export function onPlayerClick(playerId, x, z) {
+/* Clic dans le monde : un survivant non gelé fait son esquive — code
+ * du propriétaire (impulsion dans la direction du regard, particules
+ * derrière, genou glissé), encadré par la recharge de
+ * `RULES.dashCooldownMs`. Les chasseurs ne dashent pas, et un joueur
+ * gelé (attente du choix, survivant qui attend son hero) non plus. */
+export function onPlayerClick(id) {
   const state = ensureGame();
   if (state.phase !== "running") return;
-  if (state.roles[playerId] !== "runner") return;
-  if (frozen.has(playerId)) return;
+  if (state.roles[id] !== "runner") return;
+  if (frozen.has(id)) return;
   const now = getNow();
-  if (now < (state.dashAt[playerId] || 0)) return;
-  const pos = getPos(playerId);
-  if (!pos) return;
-  const dx = x - pos[0];
-  const dz = z - pos[2];
-  const len = Math.hypot(dx, dz);
-  /* Clic sous les pieds : rien à suivre — et la recharge n'est pas
-   * dépensée. */
-  if (len < 0.1) return;
-  const nx = dx / len;
-  const nz = dz / len;
-  if (hasApi("applyImpulse")) {
-    try {
-      api.applyImpulse(playerId, nx * RULES.dashImpulse, 0, nz * RULES.dashImpulse);
-    } catch (error) {
-      reportError("applyImpulse", error);
-    }
-  }
-  dashTrail(pos, nx, nz);
-  state.dashAt[playerId] = now + RULES.dashCooldownMs;
-}
+  if (now < (state.dashAt[id] || 0)) return;
+  state.dashAt[id] = now + RULES.dashCooldownMs;
 
-/* Bande de particules émise derrière le point de départ du dash. */
-function dashTrail(pos, nx, nz) {
-  if (!hasApi("playParticleEffect")) return;
-  try {
-    api.playParticleEffect({
-      dir1: [-1, -1, -1],
-      dir2: [1, 1, 1],
-      /* De derrière le joueur (opposé au dash) jusqu'à lui. */
-      pos1: [pos[0] - nx * 1.8, pos[1], pos[2] - nz * 1.8],
-      pos2: [pos[0] + nx * 0.4, pos[1] + 1.4, pos[2] + nz * 0.4],
-      texture: "pixel_puff_6",
-      minLifeTime: 0.25,
-      maxLifeTime: 0.6,
-      minEmitPower: 1,
-      maxEmitPower: 2,
-      minSize: 0.2,
-      maxSize: 0.4,
-      manualEmitCount: 16,
-      gravity: [0, -4, 0],
-      velocityGradients: [{ timeFraction: 0, factor: 1, factor2: 1 }],
-      colorGradients: [
-        { timeFraction: 0, minColor: [85, 255, 136, 1], maxColor: [255, 255, 255, 1] },
-      ],
-      blendMode: 1,
-      hideDist: 50,
-    });
-  } catch (error) {
-    reportError("dashTrail", error);
-  }
+  let dir = api.getPlayerFacingInfo(id).dir
+  api.applyImpulse(id, dir[0]*22, -10, dir[2]*22)
+
+  // Direction inverse du regard
+  let backX = -dir[0];
+  let backZ = -dir[2];
+
+  let [x, y, z] = api.getPosition(id);
+  y += 0.7;
+
+  // Zone d'émission derrière le joueur
+  let distance = -2;
+  let width = 0.35;
+
+  let centerX = x + backX * distance;
+  let centerZ = z + backZ * distance;
+
+  api.playParticleEffect({
+    // Dispersion orientée vers l'arrière
+    dir1: [backX - width, 0.05, backZ - width],
+    dir2: [backX + width, 0.05, backZ + width],
+
+    // Zone d'émission derrière le joueur
+    pos1: [
+      centerX - width,
+      y - 0.3,
+      centerZ - width
+    ],
+    pos2: [
+      centerX + width,
+      y + 0.3,
+      centerZ + width
+    ],
+
+    texture: "z-particle",
+    minLifeTime: 1.35,
+    maxLifeTime: 1.9,
+    minEmitPower: 3,
+    maxEmitPower: 18,
+    minSize: 0.15,
+    maxSize: 0.25,
+    manualEmitCount: 30,
+    gravity: [0, -24, 0],
+    colorGradients: [
+      {
+        timeFraction: 0,
+        minColor: [227, 164, 104, 0],
+        maxColor: [241, 255, 138, 0],
+      },
+      {
+        timeFraction: 0.95,
+        minColor: [213, 160, 68, 0],
+        maxColor: [255, 255, 255, 0],
+      },
+    ],
+    velocityGradients: [
+      {timeFraction: 0, factor: 0.5, factor2: 0.5},
+      {timeFraction: 1, factor: 0.1, factor2: 0.1},
+    ],
+    blendMode: 0,
+    hideDist: 60,
+  });
+
+  let kneeSlide = {
+    animationDurationMs: 260,
+    loop: false,
+    nodeAnimations: {
+      TorsoNode: {
+        timeline: [
+          {timeFraction: 0, rotation: [0, 0, 0], position: [0, 0, 0]},
+          {timeFraction: 0.15, rotation: [-0.25, 0, 0], position: [0, -0.3, 0]},
+          {timeFraction: 0.75, rotation: [-0.25, 0, 0], position: [0, -0.3, 0]},
+          {timeFraction: 1, rotation: [0, 0, 0], position: [0, 0, 0]}
+        ]
+      },
+
+      HeadMesh: {
+        timeline: [
+          {timeFraction: 0, rotation: [0, 0, 0]},
+          {timeFraction: 0.15, rotation: [0.2, 0, 0]},
+          {timeFraction: 0.75, rotation: [0.2, 0, 0]},
+          {timeFraction: 1, rotation: [0, 0, 0]}
+        ]
+      },
+
+      LegRightMesh: {
+        timeline: [
+          {timeFraction: 0, rotation: [0, 0, 0], position: [0, 0, 0]},
+          {timeFraction: 0.15, rotation: [-1.4, 0, 0], position: [0, -0.45, 0]},
+          {timeFraction: 0.75, rotation: [-1.4, 0, 0], position: [0, -0.45, 0]},
+          {timeFraction: 1, rotation: [0, 0, 0], position: [0, 0, 0]}
+        ]
+      },
+
+      LegLeftMesh: {
+        timeline: [
+          {timeFraction: 0, rotation: [0, 0, 0], position: [0, 0, 0]},
+          {timeFraction: 0.15, rotation: [-1.4, 0, 0], position: [0, -0.45, 0]},
+          {timeFraction: 0.75, rotation: [-1.4, 0, 0], position: [0, -0.45, 0]},
+          {timeFraction: 1, rotation: [0, 0, 0], position: [0, 0, 0]}
+        ]
+      },
+
+      ArmRightMesh: {
+        timeline: [
+          {timeFraction: 0, rotation: [0, 0, 0]},
+          {timeFraction: 0.15, rotation: [2.2, 0, -0.3]},
+          {timeFraction: 0.75, rotation: [2.2, 0, -0.3]},
+          {timeFraction: 1, rotation: [0, 0, 0]}
+        ]
+      },
+
+      ArmLeftMesh: {
+        timeline: [
+          {timeFraction: 0, rotation: [0, 0, 0]},
+          {timeFraction: 0.15, rotation: [2.2, 0, 0.3]},
+          {timeFraction: 0.75, rotation: [2.2, 0, 0.3]},
+          {timeFraction: 1, rotation: [0, 0, 0]}
+        ]
+      }
+    }
+  };
+
+  api.animateEntity(id, kneeSlide, 0, 1);
 }
 
 /** Instantané du monde pour le moteur : joueurs + positions. */

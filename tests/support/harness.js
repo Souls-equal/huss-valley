@@ -57,6 +57,10 @@ export function createWorld() {
     particles: [],
     /* Impulsions d'esquive : [playerId, x, y, z]. */
     impulses: [],
+    /* Directions du regard (getPlayerFacingInfo) : id -> [x, y, z]. */
+    facing: new Map(),
+    /* Animations jouées (animateEntity). */
+    animations: [],
     /* Appels setWalkThroughRect : { playerId, pos1, pos2, type }. */
     walkThrough: [],
     /* Journal de l'inventaire artificiel (giveItem / removeItemName). */
@@ -202,6 +206,17 @@ export function createWorld() {
         }
       }
       state.impulses.push([id, x, y, z]);
+    },
+    getPlayerFacingInfo(id) {
+      const dir = state.facing.get(id) || [0, 0, -1];
+      return { camPos: [0, 0, 0], dir: dir.slice(), angleDir: null, moveHeading: 0 };
+    },
+    animateEntity(id, animation, initialTimeFraction, animationSpeed) {
+      /* AnimationSchema : animationDurationMs + nodeAnimations requis. */
+      if (!animation || typeof animation.animationDurationMs !== "number" || !animation.nodeAnimations) {
+        throw new Error("animateEntity : schéma d'animation invalide");
+      }
+      state.animations.push({ id, animation, initialTimeFraction, animationSpeed });
     },
 
     /* --- murs traversables --- */
@@ -399,6 +414,14 @@ export function createWorld() {
     /** Impulsions d'esquive émises (copies). */
     impulses() {
       return state.impulses.slice();
+    },
+    /** Direction du regard d'un joueur (défaut : nord). */
+    setFacing(id, dir) {
+      state.facing.set(id, dir.slice());
+    },
+    /** Animations jouées (copies). */
+    animations() {
+      return state.animations.slice();
     },
     /** Clic sur une tuile du shop. */
     buy(playerId, categoryKey, itemKey) {

@@ -14,7 +14,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ARENA, RULES, SKINS, SPAWN_POS } from "../src/config.js";
+import { ARENA, SKINS, SPAWN_POS } from "../src/config.js";
 import { createWorld, flatten } from "./support/harness.js";
 
 const EMOJI = /\p{Extended_Pictographic}/u;
@@ -797,33 +797,47 @@ test("no answer: the pack runs together after the timeout", () => {
  * Esquive des survivants (clic -> impulse)
  * ------------------------------------------------------------------ */
 
-test("a runner dashes toward the click, horizontally, with particles", () => {
+test("a runner dashes with the facing impulse, particles and a knee slide", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION); // partie lancée (chicken auto)
+  world.setFacing("p1", [1, 0, 0]); // regarde l'est
   const pos = world.player("p1").pos.slice();
-  world.click("p1", pos[0] + 3, pos[1], pos[2] - 10); // clic nord-est
+  world.click("p1", pos[0], pos[1], pos[2] - 10);
 
+  /* Code du propriétaire : api.applyImpulse(id, dir[0]*22, -10, dir[2]*22). */
   const impulses = world.impulses();
   assert.equal(impulses.length, 1, "une seule impulsion");
-  const [id, ix, iy, iz] = impulses[0];
-  assert.equal(id, "p1");
-  assert.equal(iy, 0, "le y ne change pas");
-  assert.ok(ix > 0 && iz < 0, "pousse vers le clic (nord-est)");
-  assert.ok(
-    Math.abs(Math.hypot(ix, iz) - RULES.dashImpulse) < 1e-9,
-    "magnitude = RULES.dashImpulse",
-  );
+  assert.deepEqual(impulses[0], ["p1", 22, -10, 0]);
 
-  /* Train de particules derrière le point de départ (opposé au dash). */
+  /* Son effet de particules, tel quel (z-particle, derrière le joueur). */
   const bursts = world.particleBursts();
-  const trail = bursts[bursts.length - 1];
-  assert.ok(trail, "un train de particules");
-  assert.equal(trail.texture, "pixel_puff_6");
-  assert.ok(trail.pos1[2] > pos[2], "pos1 au sud (derrière)");
-  assert.ok(trail.pos1[0] < pos[0], "pos1 à l'ouest (derrière)");
-  /* Options complètes selon TempParticleSystemOpts (le banc jette sinon). */
-  assert.ok(Array.isArray(trail.velocityGradients), "velocityGradients requis");
-  assert.equal(typeof trail.hideDist, "number", "hideDist requis");
+  const fx = bursts[bursts.length - 1];
+  assert.ok(fx, "un effet de particules");
+  assert.equal(fx.texture, "z-particle");
+  assert.equal(fx.blendMode, 0);
+  assert.equal(fx.hideDist, 60);
+  assert.equal(fx.manualEmitCount, 30);
+  /* dir1/dir2 : dispersion à l'opposé du regard (back = [-1, 0]). */
+  assert.deepEqual(fx.dir1, [-1.35, 0.05, -0.35]);
+  assert.deepEqual(fx.dir2, [-0.65, 0.05, 0.35]);
+  /* pos1/pos2 : centerX = x + backX * (-2) = x + 2 ; y = pos + 0.7. */
+  const y = pos[1] + 0.7;
+  assert.deepEqual(fx.pos1, [pos[0] + 2 - 0.35, y - 0.3, pos[2] - 0.35]);
+  assert.deepEqual(fx.pos2, [pos[0] + 2 + 0.35, y + 0.3, pos[2] + 0.35]);
+
+  /* Son animation de genou glissé : animateEntity(id, kneeSlide, 0, 1). */
+  const anims = world.animations();
+  assert.equal(anims.length, 1, "une animation");
+  const anim = anims[0];
+  assert.equal(anim.id, "p1");
+  assert.equal(anim.initialTimeFraction, 0);
+  assert.equal(anim.animationSpeed, 1);
+  assert.equal(anim.animation.animationDurationMs, 260);
+  assert.equal(anim.animation.loop, false);
+  const nodes = Object.keys(anim.animation.nodeAnimations);
+  for (const node of ["TorsoNode", "HeadMesh", "LegRightMesh", "LegLeftMesh", "ArmRightMesh", "ArmLeftMesh"]) {
+    assert.ok(nodes.indexOf(node) !== -1, node + " présent");
+  }
   assert.deepEqual(world.state.logs, [], "aucune erreur journalisée");
 });
 

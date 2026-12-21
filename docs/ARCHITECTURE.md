@@ -1,7 +1,7 @@
 # Architecture — la boucle de partie
 
 **Statut : livré.** 8 modules de jeu, 1 module pur, 64 tests verts, bundle
-de ~44 k caractères sur les 512 k autorisés.
+de ~46 k caractères sur les 512 k autorisés.
 
 Ce document décrit ce qui existe, pas ce qui est prévu : toute divergence
 entre ce texte et le code est un défaut du texte.
@@ -221,14 +221,17 @@ pose même pas sur un autre joueur.
 
 **Esquive des survivants** — le callback `onPlayerClick` →
 `match.onPlayerClick` : un **survivant** (jamais un chasseur, jamais un
-joueur gelé en attente du choix) qui clique dans le monde reçoit une
-**impulsion horizontale vers le point cliqué** (`applyImpulse`,
-`yImpulse = 0` — le y ne change pas), magnitude `RULES.dashImpulse`.
-Une bande de particules (`playParticleEffect`, texture `pixel_puff_6`,
-vert) est émise **derrière** le point de départ. Recharge :
-`RULES.dashCooldownMs` (10 s) par joueur, stockée dans `state.dashAt` ;
-un clic sous les pieds (distance nulle) ne dépense pas la recharge.
-Nouveau callback : `onPlayerClick`.
+joueur gelé en attente du choix) qui clique dans le monde déclenche le
+dash du propriétaire **tel quel** : `getPlayerFacingInfo(id).dir` →
+`applyImpulse(id, dir[0]*22, -10, dir[2]*22)` (impulsion dans la
+direction du regard, `-10` en y), son effet de particules `z-particle`
+émis **derrière le joueur** (`blendMode: 0`, `hideDist: 60`,
+`manualEmitCount: 30`), puis son animation de **genou glissé**
+`animateEntity(id, kneeSlide, 0, 1)` (schéma `AnimationSchema` :
+260 ms, `loop: false`, 6 nœuds). Seul le cadre est nôtre : phase
+`running`, rôle survivant, pas de gel, et recharge
+`RULES.dashCooldownMs` (10 s) par joueur stockée dans `state.dashAt`
+**avant** l'exécution. Nouveau callback : `onPlayerClick`.
 
 ## 9. Le choix Hero / Chicken entre deux manches
 
@@ -329,10 +332,9 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
   le comportement normal. Idem pour `openShop(toggle, forceCategoryKey)`
   qui doit forcer la catégorie du shop sur la page de choix pour le
   joueur qui décide.
-- L'esquive (`applyImpulse`) : la magnitude `RULES.dashImpulse` (9,
-  échelle du snippet officiel « Push the player » = `applyImpulse(myId,
-  9, 0, 9)`) et la durée de vie des particules sont des valeurs
-  **estimées** — à ajuster en vrai (course, hauteur du saut, distance
-  utile du dash). Les options de `playParticleEffect` suivent
-  `TempParticleSystemOpts` : **tous** les champs sont requis, dont
-  `velocityGradients` et `hideDist` (le banc les valide).
+- L'esquive du propriétaire (impulsion `22`/`-10`, particules
+  `z-particle`, animation « genou glissé ») est prise **telle quelle** —
+  ses valeurs, à ajuster par lui si besoin. Le banc valide le schéma
+  `AnimationSchema` (`animationDurationMs` + `nodeAnimations`) et les
+  champs requis de `TempParticleSystemOpts`, plus des impulsions
+  numériques finies.
