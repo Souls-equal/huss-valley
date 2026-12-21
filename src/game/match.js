@@ -245,7 +245,9 @@ export function onTick() {
     (state.forceStart || now >= state.intermissionEndsAt);
   if (startingNow) maps.resolveNext(players, Math.random);
 
-  const arena = maps.currentArena();
+  /* Arène résolue sur les blocs "Invisible Solid" réellement posés :
+   * la largeur suit le décor (voir walls.resolveArena). */
+  const arena = walls.resolveArena(maps.currentArena());
   const positions = snapshot(players);
   const hits = pendingHits.splice(0, pendingHits.length);
   const events = step(state, { now, players, positions, random: Math.random, arena, hits });
@@ -295,6 +297,9 @@ function updateFreeze(state, players) {
 
 function setSpeed(id, value) {
   if (!hasApi("setClientOption")) return;
+  /* Un joueur peut quitter pile à ce moment : toucher l'option d'un
+   * joueur parti fait lever une erreur (clientOption) — on saute. */
+  if (hasApi("playerIsInGame") && !api.playerIsInGame(id)) return;
   try {
     api.setClientOption(id, "speedMultiplier", value);
   } catch (error) {
@@ -498,9 +503,11 @@ function applyPromoted(state, event) {
 }
 
 function applyEnd(state, event, players) {
-  /* Fin de partie : le shop revient (vote pour la prochaine map). */
+  /* Fin de partie : le shop revient (vote pour la prochaine map), et
+   * les murs seront redétectés (le décor a pu changer). */
   shop.setPhase("intermission");
   shop.renderAll("intermission");
+  walls.invalidate();
 
   if (event.winner === "hunters") {
     hud.announce([

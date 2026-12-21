@@ -37,6 +37,8 @@ export function createWorld() {
     players: new Map(),
     messages: [],
     logs: [],
+    /* Blocs posés dans le monde mocké (détection des murs). */
+    blocks: new Map(),
     /* Nametags vus par tout le monde : [entityId, setting, value]. */
     entitySettings: [],
     /* Panneau HUD : [playerId, option, value]. */
@@ -97,6 +99,9 @@ export function createWorld() {
       const found = state.players.get(id);
       return found ? found.name : null;
     },
+    getBlock(x, y, z) {
+      return state.blocks.get(`${x},${y},${z}`) || null;
+    },
     getPosition(id) {
       const found = state.players.get(id);
       return found ? found.pos.slice() : null;
@@ -123,12 +128,22 @@ export function createWorld() {
       state.messages.push({ playerId: null, text: flatten(parts) });
     },
     setClientOption(playerId, option, value) {
+      /* Fidèle à Bloxd : erreur si le joueur n'est plus dans la partie. */
+      if (!state.players.has(playerId)) {
+        throw new Error(`setClientOption : joueur absent — ${playerId}`);
+      }
       state.clientOptions.push([playerId, option, value]);
     },
     setClientOptions(playerId, options) {
+      if (!state.players.has(playerId)) {
+        throw new Error(`setClientOptions : joueur absent — ${playerId}`);
+      }
       for (const key of Object.keys(options)) state.clientOptions.push([playerId, key, options[key]]);
     },
     setClientOptionToDefault(playerId, option) {
+      if (!state.players.has(playerId)) {
+        throw new Error(`setClientOptionToDefault : joueur absent — ${playerId}`);
+      }
       state.clientOptions.push([playerId, option, null]);
     },
     setTargetedPlayerSettingForEveryone(entityId, setting, value) {
@@ -462,6 +477,11 @@ export function createWorld() {
     /** Tous les appels setWalkThroughRect d'un joueur. */
     walkThroughCalls(playerId) {
       return state.walkThrough.filter((entry) => entry.playerId === playerId);
+    },
+
+    /** Pose un bloc dans le monde mocké (détection des murs). */
+    setBlock(x, y, z, name) {
+      state.blocks.set(`${x},${y},${z}`, name);
     },
 
     /* --- inventaire / settings d'entité --- */
