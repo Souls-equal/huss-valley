@@ -14,8 +14,9 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
 - Un chasseur qui **touche** un survivant — à distance (2.2 blocs) ou
   d'un **coup porté** (épée ou main nue, dégâts toujours plafonnés à 1) —
   le convertit **immédiatement** en chasseur (infection) : il chasse dès
-  ce tick, pendant la manche. Un coup du survivant sur le chasseur ne
-  convertit jamais.
+  ce tick, pendant la manche. **Seuls les dégâts Hunter > Runner sont
+  autorisés** : tout autre sens (survivant sur chasseur, chasseur sur
+  chasseur, hors partie) est **bloqué** (`return "preventDamage"`).
 - **Les chasseurs sont libres** : ils entrent dans la zone de départ des
   survivants dès le lâcher. En revanche, passé la **ligne cible** (zone
   d'arrivée), le survivant est en sécurité : plus personne n'atteint
@@ -23,7 +24,7 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
 - **La partie ne s'arrête que quand tous les survivants sont capturés**
   (victoire des chasseurs) : pas de limite de temps, pas de victoire par
   traversées. Si plus aucun chasseur n'est en jeu, un survivant prend le
-  relais sur-le-champ. Tout le monde est renvoyé au spawn, **15 secondes**
+  relais sur-le-champ. Tout le monde est renvoyé au spawn, **30 secondes**
   plus tard, une nouvelle partie (tirage au hasard).
 - **Boutique** : vote pour la map de la prochaine partie (The Valley,
   The Dunes), skins achetés avec le score — **nametag coloré**, **fond de
@@ -36,16 +37,21 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   jamais les règles.
 - **Hero ou Chicken entre chaque manche** (y compris avant la première) :
   tout le monde est **immobilisé 2 s**, puis un survivant tiré au hasard
-  reçoit la page du choix ouverte dans son shop — **Hero** (traversée
-  solitaire : **+25 Score directs** s'il franchit la ligne, conversion
-  s'il est pris) ou **Chicken** (tout le monde court en même temps).
-  Sans réponse en **10 s** : Chicken. Les images du shop sont des noms
-  **vérifiés** dans la doc Bloxd (`block-names` / `item-names`).
+  — **jamais deux fois de suite la même personne** tant qu'il en reste
+  d'autres — reçoit la page du choix ouverte dans son shop — **Hero**
+  (traversée solitaire : **+25 Score directs** s'il franchit la ligne,
+  conversion s'il est pris) ou **Chicken** (tout le monde court en même
+  temps). Sans réponse en **10 s** : Chicken. Les images du shop sont des
+  noms **vérifiés** dans la doc Bloxd (`block-names` / `item-names`).
 - **Esquive des survivants** : un clic dans le monde déclenche le dash
   **dans la direction du regard** — impulsion `22` en horizontal et
   `-10` en y, nuage de particules `z-particle` derrière le joueur et
-  animation de **genou glissé**. **10 s de recharge** ; les chasseurs
+  animation de **genou glissé**. **2 s de recharge** (le message volant
+  affiche les secondes restantes) ; les chasseurs
   et les joueurs gelés (attente du choix) ne dashent pas.
+- **Inventaire tenu propre** : les objets étrangers (ramassés, laissés
+  par le décor) sont **purgés toutes les secondes** — l'arme du chasseur
+  est remise aussitôt — et **aucun drop d'objet n'est possible**.
 - **Score persistant** : +5 par attrapage, puis points de classement en fin
   de partie (traversées puis attrapages) : 50 / 30 / 20 puis 10. Sauvegardé
   par joueur (PlayerDb) — il survit aux rechargements.
@@ -64,16 +70,17 @@ parler. Le monde doit fournir :
 | --- | --- |
 | Spawn lobby (tp à chaque connexion) | `[37.5, 43, 62.5]` |
 | Mur sud (chasseurs bloqués) | `(65,38,37) → (94,33,37)` |
-| Mur nord (chasseurs bloqués) | `(65,38,90) → (94,33,90)` |
+| Mur nord (chasseurs autorisés) | `(65,38,90) → (94,33,90)` |
 | Ligne de départ des survivants (nord) | z = `92.5`, x de `66.5` à `94.5`, y `33` |
 | Ligne des survivants (sud, arrivée/départ) | z = `35.5`, x de `66.5` à `93.5`, y `33` |
 | Milieu des chasseurs | z = `64`, x de `66.5` à `93.5`, y `33` |
 
 **Les deux murs sont en blocs « Invisible Solid »** : ils bloquent tout le
 monde. Le code donne un `setWalkThroughRect` sur chaque mur (deux appels
-par joueur) à **chaque joueur de la partie**, survivant comme chasseur —
-le chasseur doit pouvoir aller décourager ceux qui attendraient, zone de
-départ comme zone d'arrivée. Les bornes des
+par joueur) : **les deux murs sont traversables pour un survivant** ;
+**le chasseur ne reçoit que le mur de la zone de départ** (nord) — le
+mur de l'arrivée (sud) reste solide pour lui : il entre décourager ceux
+qui attendraient, sans jamais franchir la ligne cible. Les bornes des
 deux rects vivent dans `src/config.js` (`wallRects`) : elles servent de
 grille de départ, et le code **détecte tout seul** les blocs « Invisible
 Solid » posés (`getBlock`) pour prolonger la zone — si le décor s'étend,
@@ -89,7 +96,7 @@ Rien de posé → bornes de config telles quelles.
 2. Ouvrez le **World Code** (`F8` par défaut), collez le contenu de
    [`world-code/worldCode.js`](world-code/worldCode.js), sauvegardez.
 3. Rejoignez le monde : vous êtes téléporté au spawn. À partir de
-   **2 joueurs**, la partie démarre après le compte à rebours de 15 s.
+   **2 joueurs**, la partie démarre après le compte à rebours de 30 s.
 
 ## Boutique et score
 
@@ -99,12 +106,15 @@ Trois catégories dans le shop Bloxd, des tuiles **par joueur** :
 | --- | --- |
 | `Map Vote` | une tuile par map, bouton gratuit « Vote » — le vote donne la **prochaine** partie (un vote par joueur, révocable ; égalité tirée au hasard, aucun vote = map gardée) |
 | `Skins` | **12** couleurs de nametag, **12** fonds de nametag (30–60) et **10** trainées de particules (50–80), payées avec le score ; un achat **équipe** directement, re-cliquer déséquipe |
-| `Weapons` | 71 variantes d'armes cosmétiques (Sword, Dagger, Club, Mace, Whip — tous les paliers ; ni lances ni boomerangs) : la **Wood Sword est gratuite**, les variantes coûtent 20 à 70 |
+| `Weapons` | 57 variantes d'armes cosmétiques (Sword, Dagger, Club, Mace — tous les paliers ; ni fouets, ni lances, ni boomerangs) : la **Wood Sword est gratuite**, les variantes coûtent 20 à 70 |
 
 - Les articles n'ont **jamais** de `cost` : le prix est affiché, le débit est
   fait à la main (« Not enough Score » si le solde manque).
 - **Pendant une partie, toutes les tuiles repassent `hidden: true`** — ni
   bouton d'achat, ni bouton de suppression, rien. Elles reviennent à la fin.
+- **Réaffichage échelonné** : un affichage collectif (vote, début/fin de
+  partie) ne rend qu'**un joueur par tick** — re-montrer tout le monde
+  d'un coup faisait laguer le jeu.
 - La **trainée** ne se déclenche que pendant les parties (jamais au spawn).
 - Le score s'affiche sur le HUD (devise `score`) et est sauvegardé dans
   PlayerDb (`hv.score`), les skins (nametag, fond, trainée, arme) dans
@@ -146,7 +156,8 @@ npm run watch   # reconstruction automatique
   capturés. Aucune limite de temps, aucune victoire par traversées. Si le
   lobby reste sans aucun chasseur, un survivant est promu dans la foulée.
 - **Toucher** : distance 3D ≤ `2.2` blocs **ou coup porté**
-  (`onPlayerDamagingOtherPlayer`, qui plafonne toujours les dégâts à 1),
+  (`onPlayerDamagingOtherPlayer` : **seul Hunter > Runner** est accepté,
+  avec 1 dégât — tout autre sens renvoie `"preventDamage"`),
   autorisé **tant que ni le chasseur ni le survivant n'a passé la ligne
   cible**. Passé la ligne (zone d'arrivée) : plus personne n'atteint
   personne — le mur reste une barrière d'attaque des deux côtés. Seul un
@@ -155,24 +166,32 @@ npm run watch   # reconstruction automatique
   (réglage vu par tous, valable aussi pour les futurs arrivants) : sans
   lui, la visée ne se pose même pas sur un autre joueur.
 - **Hero / Chicken** : à chaque début de manche, gel de **2 s** puis un
-  survivant tiré au hasard choisit dans le shop entre **Hero** (traversée
-  solitaire, **+25 Score** directs s'il réussit, conversion s'il est pris)
-  et **Chicken** (course commune). Pendant la tentative hero, les autres
-  survivants sont **immobilisés** (vitesse de déplacement à 0, remise à
-  la normale à la libération — sans téléport) :
-  seul le hero est compté aux traversées et seul il peut être attrapé.
-  Sans réponse en **10 s** : Chicken. Si le hero échoue, il devient
-  chasseur et **les autres terminent la manche normalement**.
+  survivant tiré au hasard — **jamais deux fois de suite la même
+  personne** tant qu'il en reste d'autres — choisit dans le shop entre
+  **Hero** (traversée solitaire, **+25 Score** directs s'il réussit,
+  conversion s'il est pris) et **Chicken** (course commune). Pendant la
+  tentative hero, les autres survivants sont **immobilisés** (vitesse de
+  déplacement à 0, remise à la normale à la libération — sans
+  téléport) : seul le hero est compté aux traversées et seul il peut
+  être attrapé. Sans réponse en **10 s** : Chicken. Si le hero échoue,
+  il devient chasseur et **les autres terminent la manche normalement**.
 - **Esquive** : clic → dash **vers le regard**
   (`getPlayerFacingInfo().dir` → `applyImpulse(dir[0]*22, -10, dir[2]*22)`),
   effet de particules `z-particle` derrière le joueur et animation de
   **genou glissé** (`animateEntity`) — le tout pris **tel quel** chez
-  le propriétaire. Recharge de **10 s** par joueur
+  le propriétaire. Recharge de **2 s** par joueur
   (`RULES.dashCooldownMs`, réservée **avant** l'exécution) : un clic
   pendant la recharge affiche le message volant **« Huss not ready »**
+  suivi des **secondes restantes**
   (`sendFlyingMiddleMessage`, or `#E2CE73`, 1 s). Seuls les
   **survivants non gelés** dashent — le hero peut pendant sa tentative,
   les chasseurs jamais.
 - **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;
-  seul un survivant reçoit les deux `setWalkThroughRect` (accordés au
-  départ, retirés à la conversion, à la promotion et à la fin de partie).
+  le survivant reçoit les **deux** `setWalkThroughRect`, le chasseur
+  **seulement celui de la zone de départ** (jamais celui de l'arrivée) —
+  accordés au départ, ajustés à la conversion et à la promotion,
+  retirés à la fin de partie.
+- **Inventaire** : un balayage **toutes les secondes** purge les objets
+  étrangers de chaque joueur et **remet l'arme du chasseur** juste après ;
+  `onPlayerDropItem` renvoie toujours `"preventDrop"` — aucun objet ne
+  tombe au sol.

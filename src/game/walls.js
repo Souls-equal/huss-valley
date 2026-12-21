@@ -2,9 +2,10 @@
  *
  * Le propriétaire a posé des blocs "Invisible Solid" sur les deux murs de
  * l'arène : ils bloquent TOUT le monde, chasseurs comme survivants.
- * Chaque joueur de la partie (survivant comme chasseur) reçoit les deux
- * murs traversables — le chasseur doit pouvoir aller décourager ceux qui
- * attendraient, zone de départ comme zone d'arrivée.
+ * Chaque survivant reçoit les deux murs traversables. Le chasseur ne
+ * reçoit que le mur de la zone de départ (`grantHunter`) : il y entre
+ * une fois relâché pour décourager ceux qui attendraient, le mur de
+ * l'arrivée reste solide pour lui.
  *
  * Accordé à l'attribution des rôles, retiré à la fin de la partie. Les
  * bornes de `src/config.js` (`wallRects`) servent de GRILLE DE DÉPART :
@@ -242,4 +243,24 @@ export function grant(playerId, arena) {
 export function revoke(playerId, arena) {
   if (!arena || !arena.wallRects) return;
   for (const rect of arena.wallRects) setRect(playerId, rect, DEFAULT_WALK_THROUGH);
+}
+
+/** Chasseur : seul le mur de la zone de départ (celui de la ligne
+ * `lineA`) est ouvert pour lui — il y entre une fois relâché pour
+ * décourager ceux qui y attendraient ; le mur de l'arrivée reste
+ * solide (les chasseurs n'entrent pas dans la zone d'arrivée). */
+export function grantHunter(playerId, arena) {
+  if (!arena || !arena.wallRects) return;
+  for (const rect of arena.wallRects) {
+    const type = touchesLine(rect, arena.lineA) ? CAN_WALK_THROUGH : DEFAULT_WALK_THROUGH;
+    setRect(playerId, rect, type);
+  }
+}
+
+/** Ce rect est-il celui d'un plan de ligne donné (ex. `lineA`) ? */
+function touchesLine(rect, line) {
+  if (line === undefined) return false;
+  const z1 = Math.min(rect.pos1[2], rect.pos2[2]);
+  const z2 = Math.max(rect.pos1[2], rect.pos2[2]);
+  return z1 <= line && line <= z2;
 }

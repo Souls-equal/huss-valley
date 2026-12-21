@@ -264,6 +264,9 @@ export function createWorld() {
       const qty = Math.max(1, Math.floor(amount || 1));
       state.inventoryLog.push({ type: "remove", playerId, itemName, amount: qty });
     },
+    clearInventory(playerId) {
+      state.inventoryLog.push({ type: "clear", playerId });
+    },
 
     /* --- settings par entité (canAttack, etc.) --- */
     setEveryoneSettingForPlayer(playerId, setting, value, includeNewJoiners) {
@@ -500,11 +503,17 @@ export function createWorld() {
         .filter((entry) => entry.playerId === playerId)
         .map((entry) => ({ ...entry }));
     },
-    /** Le joueur tient-il encore cet objet ? (dernier état du journal) */
+    /** Le joueur tient-il encore cet objet ? (dernier état du journal ;
+     * un `clear` (balayage d'inventaire) remet le compte à zéro) */
     holdsItem(playerId, itemName) {
       let count = 0;
       for (const entry of state.inventoryLog) {
-        if (entry.playerId !== playerId || entry.itemName !== itemName) continue;
+        if (entry.playerId !== playerId) continue;
+        if (entry.type === "clear") {
+          count = 0;
+          continue;
+        }
+        if (entry.itemName !== itemName) continue;
         count += entry.type === "give" ? 1 : -1;
       }
       return count > 0;

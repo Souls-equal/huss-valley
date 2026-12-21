@@ -40,12 +40,13 @@ const VALLEY_ARENA = {
   lineB: 37,
 
   /* Blocs "Invisible Solid" posés sur les deux murs par le propriétaire :
-   * ils bloquent TOUT le monde. Chaque entrée est un rect accordé à
-   * CHAQUE joueur de la partie (survivant ou chasseur) via
-   * `setWalkThroughRect` (deux appels, voir src/game/walls.js) — le
-   * chasseur doit pouvoir aller décourager l'attente, dans les deux
-   * sens. Seuls les blocs "Invisible Solid" seront couverts (les blocs
-   * réguliers restent solides, voir walls.resolveArena).
+   * ils bloquent TOUT le monde. Chaque entrée est un rect accordé via
+   * `setWalkThroughRect` (deux appels, voir src/game/walls.js) —
+   * survivants : les DEUX murs ; chasseurs : le seul mur de la zone de
+   * départ (ligne lineA), jamais celui de l'arrivée (ils n'entrent pas
+   * dans la zone d'arrivée). Seuls les blocs "Invisible Solid" seront
+   * couverts (les blocs réguliers restent solides, voir
+   * walls.resolveArena).
    * Bloc n entier = [n, n+1] ; les bornes couvrent le mur entier
    * (x 65..94, y 33..38, épaisseur 1) avec une marge d'air inoffensive.
    * Ces bornes servent de GRILLE DE DÉPART : `walls.resolveArena` les
@@ -124,8 +125,9 @@ export const RULES = {
    * qui s'y trouve n'atteint personne (le mur reste une barrière). */
   tagRadius: 2.2,
 
-  /* Temps d'attente au spawn entre deux parties. */
-  intermissionMs: 15_000,
+  /* Temps d'attente au spawn entre deux parties (le temps d'acheter un
+   * skin ou une arme au shop). */
+  intermissionMs: 30_000,
 
   /* Les rôles se conservent d'une partie à la suivante quand des
    * survivants ont gagné (la loupe continue de se propager) ; après une
@@ -146,8 +148,13 @@ export const RULES = {
 
   /* Esquive des survivants (clic) : code du propriétaire — impulsion
    * dans la direction du regard, particules derrière, genou glissé.
-   * Recharge de 10 s par joueur. */
-  dashCooldownMs: 10_000,
+   * Recharge de 2 s par joueur. */
+  dashCooldownMs: 2_000,
+
+  /* Balayage de l'inventaire : les objets étrangers (ramassés, laissés
+   * par le décor) sont purgés très souvent, l'arme du chasseur
+   * remise aussitôt. */
+  inventorySweepMs: 1_000,
 };
 
 /** Cadence de Bloxd : 20 ticks par seconde (utilisé pour l'affichage HUD). */
@@ -185,8 +192,9 @@ export const CURRENCY = {
  * SKINS — achetés avec le Score, possédés à vie (PlayerDb)
  * ---------------------------------------------------------------------
  * Catégories de skins à effectif PAIRE : nt. (12), bg. (12), tr. (10) ;
- * la quatrième, wp., reprend le catalogue d'armes (71 entrées — exception
- * impaire acceptée par le propriétaire — hors lances et boomerangs) :
+ * la quatrième, wp., reprend le catalogue d'armes (57 entrées — exception
+ * impaire acceptée par le propriétaire — hors fouets, lances et
+ * boomerangs) :
  *   nt.  couleurs de nom (nametag)
  *   bg.  couleurs de FOND derrière le nametag
  *   tr.  trainées de particules (pendant les parties seulement)
@@ -203,11 +211,12 @@ export const SKINS_DB_KEY = "hv.skins";
  * Construction des variantes d'armes (avant SKINS : appel immédiat)
  * ------------------------------------------------------------------
  * Familles d'armes de corps à corps du catalogue Bloxd : sabres, dagues,
- * clubs, macges et fouets, tous les paliers de matière. Exclus : lances
- * et boomerangs (choix du propriétaire), outils (pioches, haches…) et
- * armes à distance (arcs, armes à feu).
+ * clubs et macges, tous les paliers de matière. Exclus : fouets (portée
+ * supérieure : ce ne sont pas de simples skins), lances et boomerangs
+ * (choix du propriétaire), outils (pioches, haches…) et armes à
+ * distance (arcs, armes à feu).
  */
-const WEAPON_FAMILIES = ["Sword", "Dagger", "Club", "Mace", "Whip"];
+const WEAPON_FAMILIES = ["Sword", "Dagger", "Club", "Mace"];
 const WEAPON_TIERS = [
   ["Wood", 0], /* variante par défaut : gratuite */
   ["Stone", 20],

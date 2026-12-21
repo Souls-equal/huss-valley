@@ -52,12 +52,19 @@ function tag(playerId, role) {
 const pendingHits = [];
 
 /**
- * Un joueur frappe un autre. Renvoie `1` pour plafonner les dégâts à 1
- * (« il n'y a pas de gros dégâts ») : le hit sert à CONVERTIR, pas à
- * tuer. Appelé par le callback Bloxd, hors tick.
+ * Un joueur frappe un autre. N'accepte que **Hunter > Runner** (retour
+ * `1`, dégâts plafonnés à 1 : le hit sert à CONVERTIR, pas à tuer) ;
+ * tout autre sens renvoie `"preventDamage"`. Appelé par le callback
+ * Bloxd, hors tick.
  */
 export function onDamage(attackingPlayer, damagedPlayer) {
-  if (attackingPlayer && damagedPlayer && attackingPlayer !== damagedPlayer) {
+  /* Seuls les dégâts Hunter > Runner passent : aucun autre sens
+   * (runner contre hunter, chasseur contre chasseur, hors partie…). */
+  const state = ensureGame();
+  if (state.roles[attackingPlayer] !== "hunter" || state.roles[damagedPlayer] !== "runner") {
+    return "preventDamage";
+  }
+  if (attackingPlayer !== damagedPlayer) {
     pendingHits.push({ from: attackingPlayer, to: damagedPlayer });
   }
   return 1;
@@ -79,9 +86,12 @@ export function onPlayerClick(id) {
   if (frozen.has(id)) return;
   const now = getNow();
   if (now < (state.dashAt[id] || 0)) {
+    /* Secondes restantes affichées dans le message du propriétaire. */
+    const seconds = Math.ceil(((state.dashAt[id] || 0) - now) / 1000);
     api.sendFlyingMiddleMessage(id, [
       {str:"Huss", style:{color:"#E2CE73"}}, // nom
-      {str:" not ready"}
+      {str:" not ready"},
+      {str:" " + seconds + "s", style:{color:"#E2CE73"}} // recharge
     ], 100, 1000)
     return;
   }
@@ -258,9 +268,41 @@ export function onTick() {
    * déplacement (speedMultiplier 0) et on la remet à 1 ensuite. */
   updateFreeze(state, players);
 
+  /* Inventaire : balayage très fréquent (objets étrangers purgés,
+   * arme du chasseur remise aussitôt). */
+  sweepInventory(state, players, now);
+
+  /* Shop : un joueur rendu par tick (réafficher tous d'un coup lagge). */
+  shop.onTick();
+
   /* Trainées : uniquement pendant les parties (choix du joueur). */
   skins.onTick(now, state.phase, players, positions);
   hud.updateHud(state, players, now);
+}
+
+/* ------------------------------------------------------------------ *
+ * Balayage de l'inventaire
+ * ------------------------------------------------------------------ */
+
+/* Purge les inventaires très souvent (`RULES.inventorySweepMs`) : les
+ * objets ramassés ou laissés par le décor n'ont rien à faire là. Le
+ * chasseur est réarmé juste après (son arme cosmétique fait partie du
+ * jeu, pas du butin). */
+function sweepInventory(state, players, now) {
+  if (!hasApi("clearInventory")) return;
+  if (now - (state.lastSweepAt || 0) < RULES.inventorySweepMs) return;
+  state.lastSweepAt = now;
+  for (const id of players) {
+    try {
+      api.clearInventory(id);
+    } catch (error) {
+      reportError("sweepInventory", error);
+      return;
+    }
+    if (state.phase === "running" && state.roles[id] === "hunter") {
+      combat.rearm(id);
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -418,10 +460,10 @@ function applyStart(state, event) {
     hud.tell(id, [text("You are a ", COLOURS.soft), bold("HUNTER", COLOURS.hunter), text(" - catch every runner!", COLOURS.soft)]);
     tag(id, "hunter");
     hud.clearArrow(id);
-    /* Les deux murs sont traversables pour un chasseur aussi : il peut
-     * aller décourager ceux qui attendraient, dans quelque zone que ce
-     * soit (il ne peut s'en servir qu'une fois relâché du gel). */
-    walls.grant(id, state.arena);
+    /* Seul le mur de la zone de départ est ouvert au chasseur (il ne
+     * peut s'en servir qu'une fois relâché du gel) ; le mur de
+     * l'arrivée reste solide : pas d'entrée dans la zone d'arrivée. */
+    walls.grantHunter(id, state.arena);
     /* Son arme cosmétique (ou l'épée de bois par défaut). */
     combat.armHunter(id);
   }
@@ -453,9 +495,9 @@ function applyCaught(state, event) {
   ]);
   tag(event.runnerId, "hunter");
   hud.clearArrow(event.runnerId);
-  /* Converti : les deux murs lui redeviennent traversables — il peut
-   * aller partout chasser, zone de départ comme zone d'arrivée. */
-  walls.grant(event.runnerId, state.arena);
+  /* Converti : le mur de la zone de départ lui redevient traversable,
+   * le mur de l'arrivée reste solide. */
+  walls.grantHunter(event.runnerId, state.arena);
   /* Il chasse dans la foulée : il reçoit son arme. */
   combat.armHunter(event.runnerId);
   /* Anti-camp (fin de tentative hero) : les chasseurs sont replacés sur
@@ -506,7 +548,7 @@ function applyPromoted(state, event) {
   ]);
   tag(event.id, "hunter");
   hud.clearArrow(event.id);
-  walls.grant(event.id, state.arena);
+  walls.grantHunter(event.id, state.arena);
   combat.armHunter(event.id);
 }
 

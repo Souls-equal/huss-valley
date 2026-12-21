@@ -19,9 +19,9 @@ import { createWorld, flatten } from "./support/harness.js";
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 
-/** 15 s d'intermission + le gel de 2 s + la réponse automatique au
+/** 30 s d'intermission + le gel de 2 s + la réponse automatique au
  * choix Hero/Chicken + une marge : la partie TOURNE à coup sûr. */
-const THROUGH_INTERMISSION = 360;
+const THROUGH_INTERMISSION = 660;
 
 /** Passe un gel de choix (2 s) + la réponse automatique du banc. */
 const THROUGH_CHOICE = 50;
@@ -172,7 +172,7 @@ test("a touch converts the runner immediately and ends the match", () => {
   assert.deepEqual(world.player("p1").pos, SPAWN_POS);
   assert.deepEqual(world.player("p2").pos, SPAWN_POS);
 
-  /* Nouvelle partie après 15 s : rôles tirés à nouveau, téléports refaits. */
+  /* Nouvelle partie après 30 s : rôles tirés à nouveau, téléports refaits. */
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.chat(), /The hunt begins/);
   assert.deepEqual(world.player("p1").pos, RUNNER_NORTH);
@@ -334,17 +334,19 @@ test("the shop lists map votes, skins and weapons for every player", () => {
   const weapons = items.filter((i) => i.categoryKey === "hv.weapons");
   assert.equal(maps.length, 2, "une tuile par map");
   assert.equal(skins.length, 34, "12 nametags + 12 fonds + 10 trainees");
-  assert.equal(weapons.length, 71, "toutes les armes sauf lances et boomerangs");
+  assert.equal(weapons.length, 57, "toutes les armes sauf fouets, lances et boomerangs");
 
   /* Effectif PAIRE pour chaque catégorie de skins. */
   assert.equal(SKINS.nametags.length % 2, 0, "nametags en nombre pair");
   assert.equal(SKINS.backgrounds.length % 2, 0, "fonds en nombre pair");
   assert.equal(SKINS.trails.length % 2, 0, "trainees en nombre pair");
 
-  /* Les lances et les boomerangs n'y sont pas ; les familles oui. */
+  /* Les fouets, les lances et les boomerangs n'y sont pas ; les
+   * familles oui. */
+  assert.ok(!weapons.some((w) => w.itemKey.indexOf("whip") !== -1), "pas de fouets");
   assert.ok(!weapons.some((w) => w.itemKey.indexOf("spear") !== -1), "pas de lances");
   assert.ok(!weapons.some((w) => w.itemKey.indexOf("boomerang") !== -1), "pas de boomerangs");
-  for (const key of ["wp.sword.iron", "wp.sword.knight", "wp.dagger.wood", "wp.whip.astral", "wp.mace.geo"]) {
+  for (const key of ["wp.sword.iron", "wp.sword.knight", "wp.dagger.wood", "wp.club.iron", "wp.mace.geo"]) {
     assert.ok(weapons.some((w) => w.itemKey === key), key + " doit etre en vente");
   }
 
@@ -384,7 +386,9 @@ test("voting for a map updates every shop and switches the next match", () => {
   world.buy("p1", "hv.mapvote", "map.dunes");
   assert.match(world.lastMessageTo("p1"), /Vote recorded for The Dunes/);
 
-  /* Le compteur monte chez TOUS les joueurs. */
+  /* Le compteur monte chez TOUS les joueurs (rendu échelonné : un
+   * joueur par tick, voir shop.onTick). */
+  world.tick(2);
   assert.match(flatten(world.shopItem("p1", "hv.mapvote", "map.dunes").description), /1 vote/);
   assert.match(flatten(world.shopItem("p2", "hv.mapvote", "map.dunes").description), /1 vote/);
 
@@ -397,8 +401,10 @@ test("voting for a map updates every shop and switches the next match", () => {
 test("leaving the game clears your vote for the others", () => {
   const world = readyWorld(["p1", "p2"]);
   world.buy("p1", "hv.mapvote", "map.dunes");
+  world.tick(2); // rendu échelonné du compteur
   assert.match(flatten(world.shopItem("p2", "hv.mapvote", "map.dunes").description), /1 vote/);
   world.leavePlayer("p1");
+  world.tick(2);
   assert.match(flatten(world.shopItem("p2", "hv.mapvote", "map.dunes").description), /0 votes/);
 });
 
@@ -512,8 +518,8 @@ test("particle trails only emit during matches", () => {
   assert.equal(world.particleBursts().length, 0, "pas de trainee au spawn");
 
   /* La partie suivante : les salves partent toutes les 250 ms.
-   * (100 ticks d'intermission deja faits sur 300.) */
-  world.tick(210);
+   * (100 ticks d'intermission deja faits sur 600.) */
+  world.tick(500);
   assert.match(world.chat(), /The hunt begins/);
   world.tick(12); // 600 ms de partie
   const bursts = world.particleBursts();
@@ -535,13 +541,13 @@ test("hunters hold a free Wood Sword until the match ends, and a bought variant 
   assert.match(world.lastMessageTo("p1"), /You are a HUNTER/);
 
   /* L'épée de bois par défaut est donnée au chasseur, jamais au
-   * survivant. */
-  assert.deepEqual(
-    world.inventoryLog("p1").map((e) => e.type + ":" + e.itemName),
-    ["give:Wood Sword"],
-  );
+   * survivant (les `clear` du balayage d'inventaire mis de côté). */
+  const armed = (id) =>
+    world.inventoryLog(id).filter((e) => e.type === "give").map((e) => e.itemName);
+  const withoutSweep = (id) => world.inventoryLog(id).filter((e) => e.type !== "clear");
+  assert.equal(armed("p1")[0], "Wood Sword", "épée de bois au départ");
   assert.equal(world.holdsItem("p1", "Wood Sword"), true);
-  assert.equal(world.inventoryLog("p2").length, 0, "le survivant n'a rien");
+  assert.equal(armed("p2").length, 0, "le survivant n'a rien");
 
   /* p2 est pris : converti -> armé aussitôt, puis fin de partie ->
    * désarmé avec tout le monde. */
@@ -549,7 +555,7 @@ test("hunters hold a free Wood Sword until the match ends, and a bought variant 
   world.tick(2);
   assert.match(world.chat(), /The Hunters win/);
   assert.deepEqual(
-    world.inventoryLog("p2").map((e) => e.type + ":" + e.itemName),
+    withoutSweep("p2").map((e) => e.type + ":" + e.itemName),
     ["give:Wood Sword", "remove:Wood Sword"],
   );
   assert.equal(world.holdsItem("p1", "Wood Sword"), false);
@@ -568,7 +574,7 @@ test("hunters hold a free Wood Sword until the match ends, and a bought variant 
   assert.match(world.chat(), /The hunt begins/);
   assert.equal(world.holdsItem("p1", "Wood Sword"), false);
   assert.equal(world.holdsItem("p1", "Iron Sword"), true);
-  assert.equal(world.inventoryLog("p2").length, 2, "toujours rien pour p2");
+  assert.equal(withoutSweep("p2").length, 2, "toujours rien pour p2");
 });
 
 test("a bought nametag background colours the name from the next match", () => {
@@ -596,9 +602,12 @@ test("a bought nametag background colours the name from the next match", () => {
 test("a melee converts a runner anywhere, only for a hunter, only in a match", () => {
   const world = readyWorld(["p1", "p2"]);
 
-  /* Hors partie : le coup est reporté (dégâts plafonnés à 1), rien ne
-   * se convertit. */
-  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, { name: "Fist" }), 1);
+  /* Hors partie : aucun rôle -> le coup est bloqué (preventDamage),
+   * rien ne se convertit. */
+  assert.equal(
+    world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, { name: "Fist" }),
+    "preventDamage",
+  );
   world.tick(1);
   assert.doesNotMatch(world.chat(), /was caught/);
 
@@ -612,13 +621,16 @@ test("a melee converts a runner anywhere, only for a hunter, only in a match", (
   assert.match(world.chat(), /P2 was caught and is now a Hunter/);
   assert.match(world.chat(), /The Hunters win/);
 
-  /* Partie suivante (p2 chasseur) : un coup du survivant ne convertit
-   * pas, quelle que soit la distance. */
+  /* Partie suivante (p2 chasseur) : un coup du survivant sur le
+   * chasseur est bloqué (preventDamage), quelle que soit la distance. */
   world.setRandom(0.9);
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.lastMessageTo("p2"), /You are a HUNTER/);
   let since = world.state.messages.length;
-  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, null), 1);
+  assert.equal(
+    world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, null),
+    "preventDamage",
+  );
   world.tick(1);
   assert.equal(
     world.state.messages.slice(since).filter((m) => /was caught/.test(m.text)).length,
@@ -680,7 +692,7 @@ test("everyone can be aimed at and hit from the moment they join", () => {
 
 test("every leg starts frozen until a runner picks Hero or Chicken", () => {
   const world = readyWorld(["p1", "p2"]);
-  world.tick(300); // départ : p2 chasseur (random 0.5), p1 survivant
+  world.tick(600); // départ : p2 chasseur (random 0.5), p1 survivant
   assert.match(world.chat(), /The hunt begins/);
 
   /* Gel : vitesse à 0 pour tout le monde (chasseur compris) — pas de
@@ -709,7 +721,7 @@ test("every leg starts frozen until a runner picks Hero or Chicken", () => {
 
 test("a player leaving during the freeze does not log a clientOption error", () => {
   const world = readyWorld(["p1", "p2"]);
-  world.tick(300); // départ : tout le monde à l'arrêt (gel)
+  world.tick(600); // départ : tout le monde à l'arrêt (gel)
   assert.equal(world.speed("p1"), 0);
 
   world.leavePlayer("p1"); // quitte pile pendant le gel
@@ -816,7 +828,7 @@ test("a hunter camping the pack is sent back to the middle when the attempt time
 test("no answer: the pack runs together after the timeout", () => {
   const world = readyWorld(["p1", "p2"]);
   world.setAutoChoice(null);
-  world.tick(300); // départ + gel
+  world.tick(600); // départ + gel
   world.tick(40); // fin du gel -> prompt
   assert.match(world.chat(), /P1 must choose: Hero or Chicken!/);
   assert.ok(world.shopItem("p1", "hv.choice", "choice.hero"), "tuile Hero ouverte");
@@ -893,7 +905,7 @@ test("a runner dashes with the facing impulse, particles and a knee slide", () =
   assert.deepEqual(world.state.logs, [], "aucune erreur journalisée");
 });
 
-test("the dash recharges after 10 seconds", () => {
+test("the dash recharges after 2 seconds", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION);
   const pos = world.player("p1").pos.slice();
@@ -905,22 +917,24 @@ test("the dash recharges after 10 seconds", () => {
 
   world.click("p1", target[0], target[1], target[2]);
   assert.equal(world.impulses().length, 1, "immédiatement après : rien");
-  /* Pas prêt : le joueur reçoit le message volant du propriétaire. */
+  /* Pas prêt : le joueur reçoit le message volant du propriétaire,
+   * avec les secondes qu'il reste avant la recharge. */
   const notes = world.flyingMessages("p1");
   assert.equal(notes.length, 1, "message envoyé pendant la recharge");
   assert.deepEqual(notes[0].message, [
     { str: "Huss", style: { color: "#E2CE73" } },
     { str: " not ready" },
+    { str: " 2s", style: { color: "#E2CE73" } },
   ]);
   assert.equal(notes[0].distanceFromAction, 100);
   assert.equal(notes[0].lifetimeMs, 1000);
 
-  world.tick(199); // 9,95 s
+  world.tick(39); // 1,95 s
   world.click("p1", target[0], target[1], target[2]);
   assert.equal(world.impulses().length, 1, "toujours en recharge");
   assert.equal(world.flyingMessages("p1").length, 2, "un message par clic en recharge");
 
-  world.tick(1); // 10 s pile
+  world.tick(1); // 2 s pile
   world.click("p1", target[0], target[1], target[2]);
   assert.equal(world.impulses().length, 2, "rechargé");
   assert.equal(world.flyingMessages("p1").length, 2, "plus de message une fois prêt");
@@ -928,7 +942,7 @@ test("the dash recharges after 10 seconds", () => {
 
 test("hunters and frozen runners cannot dash", () => {
   const world = readyWorld(["p1", "p2"]);
-  world.tick(300); // départ + gel du choix
+  world.tick(600); // départ + gel du choix
   world.click("p1", 80, 33, 60);
   world.click("p2", 80, 33, 60);
   assert.equal(world.impulses().length, 0, "gel : personne ne dash");
@@ -945,31 +959,29 @@ test("hunters and frozen runners cannot dash", () => {
  * Murs traversables et relais du chasseur
  * ------------------------------------------------------------------ */
 
-test("walk-through walls: both walls open to every player in the match", () => {
+test("walk-through walls: runners cross both, hunters only the start side", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION); // random 0.5 -> p1 survivant, p2 chasseur
 
-  /* Départ : les deux murs traversables (type 1 = CAN_WALK_THROUGH)
-   * pour le survivant COMME pour le chasseur — ce dernier doit pouvoir
-   * aller décourager ceux qui attendraient, dans quelque zone que ce
-   * soit. */
+  /* Départ : le survivant a les DEUX murs traversables (type 1 =
+   * CAN_WALK_THROUGH) ; le chasseur n'a que le mur de la zone de
+   * départ (ligne 90) — jamais celui de l'arrivée. */
   assert.equal(world.walkThroughType("p1", 37), 1, "mur sud traversable");
   assert.equal(world.walkThroughType("p1", 90), 1, "mur nord traversable");
-  assert.equal(world.walkThroughType("p2", 37), 1, "chasseur : mur sud traversable");
-  assert.equal(world.walkThroughType("p2", 90), 1, "chasseur : mur nord traversable");
+  assert.equal(world.walkThroughType("p2", 37), 2, "chasseur : mur d'arrivée solide");
+  assert.equal(world.walkThroughType("p2", 90), 1, "chasseur : mur de départ traversable");
 
-  /* Conversion en cours de partie : les murs redeviennent solides. */
+  /* Fin de partie : tout se referme, y compris pour le chasseur. */
   world.movePlayer("p1", [80, 33, 65]);
   world.tick(2);
   assert.match(world.chat(), /The Hunters win/);
-  assert.equal(world.walkThroughType("p1", 37), 2, "ex-survivant bloqué");
+  assert.equal(world.walkThroughType("p1", 37), 2, "refermé en fin de partie");
   assert.equal(world.walkThroughType("p1", 90), 2);
-  /* Fin de partie : tout se referme, y compris pour le chasseur. */
   assert.equal(world.walkThroughType("p2", 37), 2, "refermé en fin de partie");
   assert.equal(world.walkThroughType("p2", 90), 2);
   assert.equal(world.middleText("p1"), "", "texte de choix effacé en fin de partie");
 
-  /* Partie suivante : p1 redevient survivant, les murs re-traversables. */
+  /* Partie suivante : p1 redevient survivant, les deux murs ouverts. */
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.chat(), /The hunt begins/);
   assert.equal(world.walkThroughType("p1", 37), 1, "redevenu survivant");
@@ -1028,10 +1040,10 @@ test("if the hunter leaves mid-match, a runner takes over", () => {
   assert.ok(promoted, "un survivant a pris le relais");
   assert.equal(world.nametag(runner).subtitle[0].str, "RUNNER");
 
-  /* Le relais chasse aussi : les deux murs lui sont traversables,
-   * comme au survivant. */
-  assert.equal(world.walkThroughType(promoted, 37), 1, "relais : mur sud traversable");
-  assert.equal(world.walkThroughType(promoted, 90), 1, "relais : mur nord traversable");
+  /* Le relais chasse : seul le mur de la zone de départ (nord, 90)
+   * lui est ouvert ; celui de l'arrivée (sud, 37) reste solide. */
+  assert.equal(world.walkThroughType(promoted, 37), 2, "relais : mur d'arrivée solide");
+  assert.equal(world.walkThroughType(promoted, 90), 1, "relais : mur de départ traversable");
   assert.equal(world.walkThroughType(runner, 37), 1, "survivant : mur traversable");
 });
 
@@ -1062,4 +1074,79 @@ test("a regular block inside the wall never becomes walk-through", () => {
     "le Invisible Solid voisin reste traversable",
   );
   assert.deepEqual(world.state.logs, [], "détection sans erreur");
+});
+
+/* ------------------------------------------------------------------ *
+ * Hasard du choix, inventaire, drops et dégâts
+ * ------------------------------------------------------------------ */
+
+test("the Hero/Chicken pick never repeats the same runner twice in a row", () => {
+  const world = readyWorld(["p1", "p2", "p3"]);
+  world.setRandom(0.1); // chasseur p1 ; survivants p2, p3 ; tiré : p2
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.chat(), /P2 must choose: Hero or Chicken!/);
+
+  /* Les deux survivants franchissent : nouvelle manche, nouveau tirage. */
+  world.movePlayer("p2", [80.5, 33, 36]);
+  world.movePlayer("p3", [80.5, 33, 36]);
+  world.tick(2);
+  assert.match(world.chat(), /Crossing 1 complete/);
+
+  world.tick(THROUGH_CHOICE); // gel 2 s + page du choix
+  /* Le même random (0.1) aurait repris p2 : l'anti-répétition impose p3. */
+  assert.match(world.chat(), /P3 must choose: Hero or Chicken!/);
+});
+
+test("the inventory is swept often: foreign items purged, hunter rearmed", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.setRandom(0.1); // -> p1 chasseur au tirage
+  world.tick(THROUGH_INTERMISSION);
+
+  /* Chaque joueur est purgé très souvent (balayage ~1 s), y compris
+   * en cours de partie. */
+  const p1Log = world.inventoryLog("p1");
+  const p2Log = world.inventoryLog("p2");
+  assert.ok(
+    p1Log.filter((e) => e.type === "clear").length >= 5,
+    "inventaire du chasseur purgé au moins 5 fois",
+  );
+  assert.ok(
+    p2Log.filter((e) => e.type === "clear").length >= 5,
+    "inventaire du survivant purgé au moins 5 fois",
+  );
+
+  /* Le chasseur est réarmé juste après son balayage (give qui suit
+   * immédiatement le clear) ; le survivant, jamais. */
+  const rearmed = p1Log.some((e, i) => e.type === "clear" && p1Log[i + 1] && p1Log[i + 1].type === "give");
+  assert.ok(rearmed, "arme du chasseur remise après le balayage");
+  const runnerRearmed = p2Log.some((e, i) => e.type === "clear" && p2Log[i + 1] && p2Log[i + 1].type === "give");
+  assert.equal(runnerRearmed, false, "le survivant n'est jamais réarmé");
+  assert.deepEqual(world.state.logs, [], "balayage sans erreur");
+});
+
+test("players cannot drop items", () => {
+  const world = readyWorld(["p1"]);
+  assert.equal(
+    world.callbacks.onPlayerDropItem("p1", "wp.sword.wood", 1),
+    "preventDrop",
+  );
+});
+
+test("only hunter to runner damage is allowed", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.setRandom(0.1); // -> p1 chasseur, p2 survivant
+  world.tick(THROUGH_INTERMISSION);
+
+  /* Hunter > Runner : le seul passage autorisé (1 dégât). */
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2"), 1);
+  /* Tout autre sens est bloqué. */
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p2", "p1"), "preventDamage", "runner -> hunter");
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p1"), "preventDamage", "soi-même");
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p3", "p2"), "preventDamage", "hors ligne");
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer(null, "p2"), "preventDamage", "sans joueur");
+
+  /* Le coup autorisé est bien appliqué au tick suivant. */
+  world.tick(2);
+  assert.match(world.chat(), /P2 was caught/);
+  assert.deepEqual(world.state.logs, [], "dégâts sans erreur");
 });

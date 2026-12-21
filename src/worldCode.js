@@ -71,15 +71,21 @@ onPlayerClick = (playerId, wasAltClick, x, y, z) => {
   }
 };
 
-/* Coup porté entre deux joueurs : conversion si la cible court encore,
- * dégâts plafonnés à 1 dans tous les cas (retour numérique du callback). */
+/* Coup porté entre deux joueurs : seuls les dégâts Hunter > Runner
+ * passent (tout autre sens est bloqué, retour "preventDamage"). */
 onPlayerDamagingOtherPlayer = (attackingPlayer, damagedPlayer) => {
   try {
     return onDamage(attackingPlayer, damagedPlayer);
   } catch (error) {
     reportError("onPlayerDamagingOtherPlayer", error);
-    return 1;
+    return "preventDamage";
   }
+};
+
+/* Aucun drop d'objet : les objets restent en inventaire (le balayage
+ * régulier de la boucle de partie s'en charge). */
+onPlayerDropItem = () => {
+  return "preventDrop";
 };
 
 playerCommand = (playerId, command) => {
