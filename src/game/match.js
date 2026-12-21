@@ -325,6 +325,8 @@ export function onPlayerJoin(playerId) {
 
   /* On est toujours téléporté au spawn en rejoignant. */
   hud.teleport(playerId, SPAWN_POS);
+  /* Pas de texte de choix périmé d'une partie précédente. */
+  hud.clearMiddleText(playerId);
   if (state.phase === "running") {
     hud.tell(playerId, [
       text("A match is in progress - you will join the next one.", COLOURS.soft),
@@ -456,6 +458,9 @@ function applyCaught(state, event) {
   walls.grant(event.runnerId, state.arena);
   /* Il chasse dans la foulée : il reçoit son arme. */
   combat.armHunter(event.runnerId);
+  /* Anti-camp (fin de tentative hero) : les chasseurs sont replacés sur
+   * leur ligne, le converti compris. */
+  releaseHunters(event);
 
   /* Barème : +5 points par attrapage, crédités en direct. */
   if (SCORE.catch > 0) {
@@ -540,6 +545,8 @@ function applyEnd(state, event, players) {
   for (const id of players) {
     hud.clearArrow(id);
     hud.teleport(id, SPAWN_POS);
+    /* Plus d'invitation / de choix affiché en haut de l'écran. */
+    hud.clearMiddleText(id);
     const role = state.roles[id] || "waiting";
     tag(id, role);
     /* Fin de partie : les murs redeviennent solides pour tout le monde. */
@@ -622,6 +629,11 @@ function applyChoicePrompt(event) {
     bold("Chicken", COLOURS.white),
     text("!", COLOURS.soft),
   ]);
+  /* L'invitation aussi, en haut de l'écran de celui qui décide. */
+  hud.setMiddleText(id, [
+    text("Choose: ", COLOURS.soft, { fontSize: "15px" }),
+    bold("Hero or Chicken!", COLOURS.gold, { fontSize: "15px" }),
+  ]);
 }
 
 /** Résultat du choix : tuiles supprimées + annonce. */
@@ -629,16 +641,27 @@ function applyChoiceMade(event) {
   clearChoiceTiles(event.id);
   const name = safeName(event.id);
   if (event.mode === "hero") {
+    /* Confirmation du choix en haut de l'écran de celui qui a cliqué. */
+    hud.setMiddleText(event.id, [
+      text("You chose ", COLOURS.soft, { fontSize: "15px" }),
+      bold("HERO", COLOURS.gold, { fontSize: "15px" }),
+    ]);
     hud.announce([
       bold(name + " crosses as a HERO", COLOURS.gold),
       text(" - alone, for the bonus!", COLOURS.soft),
     ]);
   } else if (event.reason === "picked") {
+    hud.setMiddleText(event.id, [
+      text("You chose ", COLOURS.soft, { fontSize: "15px" }),
+      bold("Chicken", COLOURS.white, { fontSize: "15px" }),
+    ]);
     hud.announce([
       text(name + " sticks with the pack - ", COLOURS.soft),
       bold("Chicken!", COLOURS.white),
     ]);
   } else {
+    /* Sans clic (délai dépassé) : l'invitation expire. Parti : rien. */
+    if (event.reason === "timeout") hud.clearMiddleText(event.id);
     hud.announce([
       text("No choice - ", COLOURS.soft),
       bold("Chicken!", COLOURS.white),
@@ -654,6 +677,7 @@ function applyHeroCross(event) {
     bold(safeName(event.id) + " crossed as a HERO!", COLOURS.gold),
     text(" +" + SCORE.heroCross + " " + CURRENCY.label + ".", COLOURS.soft),
   ]);
+  releaseHunters(event);
 }
 
 /** Tentative hero interrompue (afk ou départ) : la course reprend. */
@@ -667,6 +691,15 @@ function applyHeroEnd(event) {
       COLOURS.soft,
     ),
   ]);
+  releaseHunters(event);
+}
+
+/** Anti-camp : à la libération du pack, les chasseurs quittent les
+ * survivants qui attendaient et repartent sur leur ligne. */
+function releaseHunters(event) {
+  for (const id of Object.keys(event.huntersReposition || {})) {
+    hud.teleport(id, event.huntersReposition[id]);
+  }
 }
 
 /**

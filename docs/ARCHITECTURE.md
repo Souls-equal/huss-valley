@@ -163,13 +163,13 @@ appliqué par la couche API : le jeu ne devine jamais une position au tick.
 | `countdown {sec}` | annonce « Match starts in N » |
 | `waiting {have, need}` | annonce « Waiting for players » |
 | `start {hunters, runners, placements}` | téléports étalés, murs traversables des survivants, rôle, nametag, flèche, **arme du chasseur** |
-| `caught {runnerId, hunterId}` | annonce + message au converti + nametag chasseur + murs solides + **arme du converti** + **+5 points** au chasseur |
-| `promoted {id}` | annonce du relais, nametag chasseur, murs solides, **arme du promu** |
+| `caught {runnerId, hunterId}` | annonce + message au converti + nametag chasseur + murs traversables + **arme du converti** + **+5 points** au chasseur ; si c'était le hero : tentative close, libération du pack **et chasseurs retp au milieu** (`huntersReposition`, anti-camp) |
+| `promoted {id}` | annonce du relais, nametag chasseur, murs traversables, **arme du promu** |
 | `legDone {leg, reposition}` | annonce « Crossing N complete », téléports de repositionnement, flèche inversée |
-| `choicePrompt {id}` | catégorie `hv.choice` configurée **pour ce joueur**, tuiles Hero/Chicken créées, `openShop` forcé sur la page, annonce |
-| `choiceMade {id, mode, reason}` | tuiles de choix supprimées (`deleteShopItem`), annonce du résultat |
-| `heroCross {id}` | **+25 Score directs** au hero, annonce, libération des autres survivants |
-| `heroEnd {id, reason}` | tentative interrompue (afk / départ) : annonce, course reprise |
+| `choicePrompt {id}` | catégorie `hv.choice` configurée **pour ce joueur**, tuiles Hero/Chicken créées, `openShop` forcé sur la page, annonce, **invitation en haut de son écran** (`middleTextTop`) |
+| `choiceMade {id, mode, reason}` | tuiles de choix supprimées (`deleteShopItem`), annonce du résultat, **« You chose HERO/Chicken » en haut de l'écran** de celui qui a cliqué (effacé si délai dépassé sans clic) |
+| `heroCross {id}` | **+25 Score directs** au hero, annonce, libération des autres survivants, **chasseurs retp au milieu** (anti-camp) |
+| `heroEnd {id, reason}` | tentative interrompue (afk / départ) : annonce, course reprise, **chasseurs retp au milieu** (anti-camp) |
 | `end {winner, reason, leg, standings}` | annonce du vainqueur, **points de classement**, flèches levées, tp spawn, **armes retirées**, shop visible à nouveau |
 
 Le moteur tient aussi deux compteurs par joueur, remis à zéro au départ de
@@ -283,12 +283,20 @@ moteur (voir aussi README) :
      traverser** (la manche ne se termine que quand tous ont traversé) ;
    - s'il est pris : conversion normale (`caught`), tentative close,
      libération — les autres terminent la manche **normalement** ;
-   - afk au-delà du délai ou départ : `heroEnd`, libération.
+   - afk au-delà du délai ou départ : `heroEnd`, libération ;
+   - **anti-camp** : à chaque libération du pack (passage, délai,
+     capture), les chasseurs sont retp sur leur ligne
+     (`huntersReposition`) — impossible d'attendre sur un survivant
+     gelé pour le toucher à la sortie.
 5. **Chicken** — plus d'état : la manche se joue comme d'habitude.
 
 Les tuiles de choix sont supprimées (`deleteShopItem`, repli
 `hidden: true`) dès la décision : la catégorie n'existe qu'en cours de
-manche. Le gel ne déplace **jamais** personne : il coupe simplement
+manche. L'invitation et le résultat passent aussi par
+`middleTextTop` en haut de l'écran **du seul joueur concerné**
+(`Choose: Hero or Chicken!` pendant l'attente, `You chose HERO/Chicken`
+après le clic, effacé sans clic et en fin de partie). Le gel ne
+déplace **jamais** personne : il coupe simplement
 `speedMultiplier` à 0 puis le remet à 1 — pas de téléport en boucle,
 les joueurs gardent leur position.
 
