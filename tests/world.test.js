@@ -849,17 +849,29 @@ test("the dash recharges after 10 seconds", () => {
 
   world.click("p1", target[0], target[1], target[2]);
   assert.equal(world.impulses().length, 1, "premier dash");
+  assert.equal(world.flyingMessages("p1").length, 0, "pas de message au premier dash");
 
   world.click("p1", target[0], target[1], target[2]);
   assert.equal(world.impulses().length, 1, "immédiatement après : rien");
+  /* Pas prêt : le joueur reçoit le message volant du propriétaire. */
+  const notes = world.flyingMessages("p1");
+  assert.equal(notes.length, 1, "message envoyé pendant la recharge");
+  assert.deepEqual(notes[0].message, [
+    { str: "Huss", style: { color: "#E2CE73" } },
+    { str: " not ready" },
+  ]);
+  assert.equal(notes[0].distanceFromAction, 100);
+  assert.equal(notes[0].lifetimeMs, 1000);
 
   world.tick(199); // 9,95 s
   world.click("p1", target[0], target[1], target[2]);
   assert.equal(world.impulses().length, 1, "toujours en recharge");
+  assert.equal(world.flyingMessages("p1").length, 2, "un message par clic en recharge");
 
   world.tick(1); // 10 s pile
   world.click("p1", target[0], target[1], target[2]);
   assert.equal(world.impulses().length, 2, "rechargé");
+  assert.equal(world.flyingMessages("p1").length, 2, "plus de message une fois prêt");
 });
 
 test("hunters and frozen runners cannot dash", () => {

@@ -61,6 +61,8 @@ export function createWorld() {
     facing: new Map(),
     /* Animations jouées (animateEntity). */
     animations: [],
+    /* Messages volants (sendFlyingMiddleMessage). */
+    flyingMessages: [],
     /* Appels setWalkThroughRect : { playerId, pos1, pos2, type }. */
     walkThrough: [],
     /* Journal de l'inventaire artificiel (giveItem / removeItemName). */
@@ -217,6 +219,14 @@ export function createWorld() {
         throw new Error("animateEntity : schéma d'animation invalide");
       }
       state.animations.push({ id, animation, initialTimeFraction, animationSpeed });
+    },
+    sendFlyingMiddleMessage(playerId, message, distanceFromAction, lifetimeMs) {
+      state.flyingMessages.push({
+        playerId,
+        message: JSON.parse(JSON.stringify(message)),
+        distanceFromAction,
+        lifetimeMs,
+      });
     },
 
     /* --- murs traversables --- */
@@ -422,6 +432,10 @@ export function createWorld() {
     /** Animations jouées (copies). */
     animations() {
       return state.animations.slice();
+    },
+    /** Messages volants reçus par un joueur (copies). */
+    flyingMessages(playerId) {
+      return state.flyingMessages.filter((entry) => entry.playerId === playerId);
     },
     /** Clic sur une tuile du shop. */
     buy(playerId, categoryKey, itemKey) {

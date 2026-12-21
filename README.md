@@ -162,7 +162,9 @@ npm run watch   # reconstruction automatique
   effet de particules `z-particle` derrière le joueur et animation de
   **genou glissé** (`animateEntity`) — le tout pris **tel quel** chez
   le propriétaire. Recharge de **10 s** par joueur
-  (`RULES.dashCooldownMs`, réservée **avant** l'exécution). Seuls les
+  (`RULES.dashCooldownMs`, réservée **avant** l'exécution) : un clic
+  pendant la recharge affiche le message volant **« Huss not ready »**
+  (`sendFlyingMiddleMessage`, or `#E2CE73`, 1 s). Seuls les
   **survivants non gelés** dashent — le hero peut pendant sa tentative,
   les chasseurs jamais.
 - **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;

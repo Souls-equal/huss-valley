@@ -78,7 +78,13 @@ export function onPlayerClick(id) {
   if (state.roles[id] !== "runner") return;
   if (frozen.has(id)) return;
   const now = getNow();
-  if (now < (state.dashAt[id] || 0)) return;
+  if (now < (state.dashAt[id] || 0)) {
+    api.sendFlyingMiddleMessage(id, [
+      {str:"Huss", style:{color:"#E2CE73"}}, // nom
+      {str:" not ready"}
+    ], 100, 1000)
+    return;
+  }
   state.dashAt[id] = now + RULES.dashCooldownMs;
 
   let dir = api.getPlayerFacingInfo(id).dir
