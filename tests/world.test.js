@@ -904,16 +904,18 @@ test("hunters and frozen runners cannot dash", () => {
  * Murs traversables et relais du chasseur
  * ------------------------------------------------------------------ */
 
-test("walk-through walls: granted to runners, never for hunters", () => {
+test("walk-through walls: runners get both, hunters the start wall", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION); // random 0.5 -> p1 survivant, p2 chasseur
 
   /* Départ : les deux murs traversables pour le survivant (type 1 =
-   * CAN_WALK_THROUGH), solides pour le chasseur (2 = DEFAULT). */
+   * CAN_WALK_THROUGH). Le chasseur ne reçoit que le mur de la zone de
+   * départ (ligne 90) : il pourra y entrer une fois relâché ; le mur
+   * sud (37) reste solide pour lui. */
   assert.equal(world.walkThroughType("p1", 37), 1, "mur sud traversable");
   assert.equal(world.walkThroughType("p1", 90), 1, "mur nord traversable");
-  assert.equal(world.walkThroughType("p2", 37), 2, "mur sud solide");
-  assert.equal(world.walkThroughType("p2", 90), 2, "mur nord solide");
+  assert.equal(world.walkThroughType("p2", 37), 2, "mur sud solide pour le chasseur");
+  assert.equal(world.walkThroughType("p2", 90), 1, "zone de départ ouverte au chasseur");
 
   /* Conversion en cours de partie : les murs redeviennent solides. */
   world.movePlayer("p1", [80, 33, 65]);
@@ -921,6 +923,8 @@ test("walk-through walls: granted to runners, never for hunters", () => {
   assert.match(world.chat(), /The Hunters win/);
   assert.equal(world.walkThroughType("p1", 37), 2, "ex-survivant bloqué");
   assert.equal(world.walkThroughType("p1", 90), 2);
+  /* Fin de partie : tout se referme, y compris pour le chasseur. */
+  assert.equal(world.walkThroughType("p2", 90), 2, "refermé en fin de partie");
 
   /* Partie suivante : p1 redevient survivant, les murs re-traversables. */
   world.tick(THROUGH_INTERMISSION);
@@ -980,7 +984,9 @@ test("if the hunter leaves mid-match, a runner takes over", () => {
   assert.ok(promoted, "un survivant a pris le relais");
   assert.equal(world.nametag(runner).subtitle[0].str, "RUNNER");
 
-  /* Le relais perd la traversée des murs, le survivant la garde. */
-  assert.equal(world.walkThroughType(promoted, 37), 2, "relais : mur solide");
+  /* Le relais perd le mur sud, mais gagne la zone de départ (nord) ;
+   * le survivant garde les deux murs. */
+  assert.equal(world.walkThroughType(promoted, 37), 2, "relais : mur sud solide");
+  assert.equal(world.walkThroughType(promoted, 90), 1, "relais : zone de départ ouverte");
   assert.equal(world.walkThroughType(runner, 37), 1, "survivant : mur traversable");
 });
