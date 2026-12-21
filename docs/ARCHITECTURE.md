@@ -231,7 +231,9 @@ direction du regard, `-10` en y), son effet de particules `z-particle`
 260 ms, `loop: false`, 6 nœuds). Seul le cadre est nôtre : phase
 `running`, rôle survivant, pas de gel, et recharge
 `RULES.dashCooldownMs` (10 s) par joueur stockée dans `state.dashAt`
-**avant** l'exécution. Nouveau callback : `onPlayerClick`.
+**avant** l'exécution ; un clic pendant la recharge envoie au joueur
+seul `sendFlyingMiddleMessage(id, [{str:"Huss", color #E2CE73},
+{str:" not ready"}], 100, 1000)`. Nouveau callback : `onPlayerClick`.
 
 ## 9. Le choix Hero / Chicken entre deux manches
 
