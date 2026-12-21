@@ -821,6 +821,10 @@ test("a runner dashes toward the click, horizontally, with particles", () => {
   assert.equal(trail.texture, "pixel_puff_6");
   assert.ok(trail.pos1[2] > pos[2], "pos1 au sud (derrière)");
   assert.ok(trail.pos1[0] < pos[0], "pos1 à l'ouest (derrière)");
+  /* Options complètes selon TempParticleSystemOpts (le banc jette sinon). */
+  assert.ok(Array.isArray(trail.velocityGradients), "velocityGradients requis");
+  assert.equal(typeof trail.hideDist, "number", "hideDist requis");
+  assert.deepEqual(world.state.logs, [], "aucune erreur journalisée");
 });
 
 test("the dash recharges after 10 seconds", () => {

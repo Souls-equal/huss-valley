@@ -142,8 +142,9 @@ export const RULES = {
    * impulsion horizontale vers le clic (le y ne change pas), avec des
    * particules derrière. Recharge de 10 s par joueur. */
   dashCooldownMs: 10_000,
-  /* Magnitude de l'impulsion (vitesse horizontale ajoutée). */
-  dashImpulse: 1.2,
+  /* Magnitude de l'impulsion (vitesse horizontale ajoutée). L'échelle
+   * vient de la doc : « Push the player » = applyImpulse(myId, 9, 0, 9). */
+  dashImpulse: 9,
 };
 
 /** Cadence de Bloxd : 20 ticks par seconde (utilisé pour l'affichage HUD). */

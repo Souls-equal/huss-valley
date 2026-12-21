@@ -120,10 +120,12 @@ function dashTrail(pos, nx, nz) {
       maxSize: 0.4,
       manualEmitCount: 16,
       gravity: [0, -4, 0],
+      velocityGradients: [{ timeFraction: 0, factor: 1, factor2: 1 }],
       colorGradients: [
         { timeFraction: 0, minColor: [85, 255, 136, 1], maxColor: [255, 255, 255, 1] },
       ],
       blendMode: 1,
+      hideDist: 50,
     });
   } catch (error) {
     reportError("dashTrail", error);

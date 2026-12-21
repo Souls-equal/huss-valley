@@ -329,6 +329,10 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
   le comportement normal. Idem pour `openShop(toggle, forceCategoryKey)`
   qui doit forcer la catégorie du shop sur la page de choix pour le
   joueur qui décide.
-- L'esquive (`applyImpulse`) : la magnitude `RULES.dashImpulse` (1.2) et
-  la durée de vie des particules sont des valeurs **estimées** — à
-  ajuster en vrai (course, hauteur du saut, distance utile du dash).
+- L'esquive (`applyImpulse`) : la magnitude `RULES.dashImpulse` (9,
+  échelle du snippet officiel « Push the player » = `applyImpulse(myId,
+  9, 0, 9)`) et la durée de vie des particules sont des valeurs
+  **estimées** — à ajuster en vrai (course, hauteur du saut, distance
+  utile du dash). Les options de `playParticleEffect` suivent
+  `TempParticleSystemOpts` : **tous** les champs sont requis, dont
+  `velocityGradients` et `hideDist` (le banc les valide).
