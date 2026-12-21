@@ -157,10 +157,64 @@ export const CURRENCY = {
 
 /* =====================================================================
  * SKINS — achetés avec le Score, possédés à vie (PlayerDb)
+ * ---------------------------------------------------------------------
+ * TROIS catégories de skins à effectif PAIRE : nt. (8), bg. (6),
+ * tr. (6). La quatrième, wp., reprend le catalogue d'armes (71 entrées,
+ * hors lances et boomerangs) :
+ *   nt.  couleurs de nom (nametag)
+ *   bg.  couleurs de FOND derrière le nametag
+ *   tr.  trainées de particules (pendant les parties seulement)
+ *   wp.  variantes d'armes cosmétiques (tenues par les chasseurs)
  * ===================================================================== */
 
-/** Clé PlayerDb : { owned: string[], nt: string|null, tr: string|null }. */
+/** Clé PlayerDb :
+ *  { owned: string[], nt|null, bg|null, tr|null, wp|null }. */
 export const SKINS_DB_KEY = "hv.skins";
+
+/* ------------------------------------------------------------------ *
+ * Construction des variantes d'armes (avant SKINS : appel immédiat)
+ * ------------------------------------------------------------------
+ * Familles d'armes de corps à corps du catalogue Bloxd : sabres, dagues,
+ * clubs, macges et fouets, tous les paliers de matière. Exclus : lances
+ * et boomerangs (choix du propriétaire), outils (pioches, haches…) et
+ * armes à distance (arcs, armes à feu).
+ */
+const WEAPON_FAMILIES = ["Sword", "Dagger", "Club", "Mace", "Whip"];
+const WEAPON_TIERS = [
+  ["Wood", 0], /* variante par défaut : gratuite */
+  ["Stone", 20],
+  ["Iron", 30],
+  ["Gold", 40],
+  ["Diamond", 50],
+  ["Knight", 50], /* sabre uniquement */
+  ["Moonstone", 60],
+  ["Amethite", 70],
+  ["Magmasteel", 70],
+  ["Rubellite", 70],
+  ["Serpentite", 70],
+  ["Sanguine", 70],
+  ["Spectral", 70],
+  ["Geo", 70],
+  ["Astral", 70],
+];
+
+function buildWeaponSkins() {
+  const list = [];
+  for (const family of WEAPON_FAMILIES) {
+    for (const [tier, price] of WEAPON_TIERS) {
+      if (tier === "Knight" && family !== "Sword") continue;
+      const itemName = tier + " " + family;
+      list.push({
+        id: "wp." + family.toLowerCase() + "." + tier.toLowerCase(),
+        name: itemName,
+        price,
+        item: itemName,
+        image: itemName,
+      });
+    }
+  }
+  return list;
+}
 
 export const SKINS = {
   /* Couleurs de nom (nametag) : la couleur du NOM du joueur. */
@@ -168,21 +222,45 @@ export const SKINS = {
     { id: "nt.red", name: "Red Name", price: 30, colour: "#ff6b6b", image: "Red Wool" },
     { id: "nt.blue", name: "Blue Name", price: 30, colour: "#6bb6ff", image: "Blue Wool" },
     { id: "nt.green", name: "Green Name", price: 30, colour: "#6bff9c", image: "Green Wool" },
+    { id: "nt.orange", name: "Orange Name", price: 30, colour: "#ff9f43", image: "Orange Wool" },
     { id: "nt.gold", name: "Gold Name", price: 60, colour: "#ffd76a", image: "Gold Block" },
     { id: "nt.purple", name: "Purple Name", price: 60, colour: "#c98cff", image: "Purple Wool" },
+    { id: "nt.cyan", name: "Cyan Name", price: 30, colour: "#4dd8ff", image: "Cyan Wool" },
+    { id: "nt.pink", name: "Pink Name", price: 60, colour: "#ff7ab8", image: "Pink Wool" },
+  ],
+
+  /* Fond du nametag : `background` est posé tel quel dans
+   * `nameTagInfo.backgroundColor` (couleur CSS ou dégradé
+   * { colours: [...] } — formes vérifiées dans la doc Bloxd). */
+  backgrounds: [
+    { id: "bg.midnight", name: "Midnight Background", price: 30, background: "#101426", image: "Obsidian" },
+    { id: "bg.crimson", name: "Crimson Background", price: 30, background: "#7f1d2e", image: "Red Wool" },
+    { id: "bg.forest", name: "Forest Background", price: 30, background: "#14532d", image: "Green Wool" },
+    { id: "bg.rose", name: "Rose Background", price: 30, background: "#9d174d", image: "Pink Wool" },
+    { id: "bg.sunset", name: "Sunset Background", price: 60, background: { colours: ["#ff9a3c", "#ff3f6c"] }, image: "Gold Block" },
+    { id: "bg.ocean", name: "Ocean Background", price: 60, background: { colours: ["#22d3ee", "#1e3a8a"] }, image: "Blue Wool" },
   ],
 
   /* Traînées de particules : visibles UNIQUEMENT pendant les parties. */
   trails: [
     { id: "tr.spark", name: "Spark Trail", price: 50, texture: "glint", colour: [255, 215, 100], image: "Glowstone" },
     { id: "tr.frost", name: "Frost Trail", price: 50, texture: "snowflake", colour: [160, 230, 255], image: "Ice" },
+    { id: "tr.bubble", name: "Bubble Trail", price: 55, texture: "bubble", colour: [130, 215, 255], image: "Glass" },
+    { id: "tr.mist", name: "Mist Trail", price: 55, texture: "drift", colour: [205, 215, 230], image: "White Wool" },
     { id: "tr.heart", name: "Heart Trail", price: 80, texture: "heart", colour: [255, 120, 170], image: "Pink Wool" },
     { id: "tr.void", name: "Void Trail", price: 80, texture: "soul_0", colour: [190, 130, 255], image: "Obsidian" },
   ],
+
+  /* Variantes d'armes cosmétiques : l'objet réellement tenu par le
+   * chasseur, sans effet sur les règles. Généré plus bas. */
+  weapons: buildWeaponSkins(),
 };
 
 /** Écart entre deux salves de la trainée (pendant les parties seulement). */
 export const TRAIL_INTERVAL_MS = 250;
+
+/** Objet tenu par les chasseurs sans variante équipée. */
+export const WEAPON_DEFAULT = "Wood Sword";
 
 /* =====================================================================
  * SHOP
@@ -194,5 +272,8 @@ export const SHOP = {
   mapsDescription: "Vote for the map of the next match.",
   skinsCategory: "hv.skins",
   skinsTitle: "Skins",
-  skinsDescription: "Name colours and particle trails, bought with Score.",
+  skinsDescription: "Name colours, name backgrounds and particle trails, bought with Score.",
+  weaponsCategory: "hv.weapons",
+  weaponsTitle: "Weapons",
+  weaponsDescription: "Cosmetic weapons held by hunters. Spears and boomerangs are not included.",
 };

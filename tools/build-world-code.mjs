@@ -32,6 +32,7 @@ const CALLBACKS = [
   "onPlayerJoin",
   "onPlayerLeave",
   "onPlayerBoughtShopItem",
+  "onPlayerDamagingOtherPlayer",
   "playerCommand",
 ];
 
@@ -52,6 +53,9 @@ const REQUIRED_CALLS = [
   "setPlayerDbValue",
   "playParticleEffect",
   "setWalkThroughRect",
+  "giveItem",
+  "removeItemName",
+  "setEveryoneSettingForPlayer",
 ];
 
 function validate(code) {

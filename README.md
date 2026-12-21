@@ -11,8 +11,11 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   quand **tous** ont traversé, ils sont repositionnés sur la ligne du côté
   d'arrivée et **une nouvelle manche** commence dans l'autre sens, avec les
   attrapés de la manche précédente comme chasseurs.
-- Un chasseur qui **touche** un survivant le convertit **immédiatement**
-  en chasseur (infection) : il chasse dès ce tick, pendant la manche.
+- Un chasseur qui **touche** un survivant — à distance (2.2 blocs) ou
+  d'un **coup porté** (épée ou main nue, dégâts toujours plafonnés à 1) —
+  le convertit **immédiatement** en chasseur (infection) : il chasse dès
+  ce tick, pendant la manche. Un coup du survivant sur le chasseur ne
+  convertit jamais.
 - **Les chasseurs sont libres** : ils entrent dans la zone de départ des
   survivants dès le lâcher. En revanche, passé la **ligne cible** (zone
   d'arrivée), le survivant est en sécurité : plus personne n'atteint
@@ -23,8 +26,14 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   relais sur-le-champ. Tout le monde est renvoyé au spawn, **15 secondes**
   plus tard, une nouvelle partie (tirage au hasard).
 - **Boutique** : vote pour la map de la prochaine partie (The Valley,
-  The Dunes), skins achetés avec le score — **nametag coloré** et
-  **trainée de particules** (visible uniquement pendant les parties).
+  The Dunes), skins achetés avec le score — **nametag coloré**, **fond de
+  nametag** et **trainée de particules** (visible uniquement pendant les
+  parties) — et **variantes d'armes cosmétiques** pour les chasseurs.
+- **Armes des chasseurs** : à chaque prise de rôle (départ, conversion,
+  relais), le chasseur reçoit son arme cosmétique — **Wood Sword**
+  gratuite par défaut, variante achetée si possédée — retirée en fin de
+  partie. L'objet est réel (`giveItem`) : il change l'apparence tenue,
+  jamais les règles.
 - **Score persistant** : +5 par attrapage, puis points de classement en fin
   de partie (traversées puis attrapages) : 50 / 30 / 20 puis 10. Sauvegardé
   par joueur (PlayerDb) — il survit aux rechargements.
@@ -66,12 +75,13 @@ décor change.
 
 ## Boutique et score
 
-Deux catégories dans le shop Bloxd, des tuiles **par joueur** :
+Trois catégories dans le shop Bloxd, des tuiles **par joueur** :
 
 | Catégorie | Contenu |
 | --- | --- |
 | `Map Vote` | une tuile par map, bouton gratuit « Vote » — le vote donne la **prochaine** partie (un vote par joueur, révocable ; égalité tirée au hasard, aucun vote = map gardée) |
-| `Skins` | 5 couleurs de nametag (30–60) et 4 trainées de particules (50–80), payées avec le score ; un achat **équipe** directement, re-cliquer déséquipe |
+| `Skins` | 8 couleurs de nametag, 6 fonds de nametag (30–60) et 6 trainées de particules (50–80), payées avec le score ; un achat **équipe** directement, re-cliquer déséquipe |
+| `Weapons` | 71 variantes d'armes cosmétiques (Sword, Dagger, Club, Mace, Whip — tous les paliers ; ni lances ni boomerangs) : la **Wood Sword est gratuite**, les variantes coûtent 20 à 70 |
 
 - Les articles n'ont **jamais** de `cost` : le prix est affiché, le débit est
   fait à la main (« Not enough Score » si le solde manque).
@@ -79,7 +89,8 @@ Deux catégories dans le shop Bloxd, des tuiles **par joueur** :
   bouton d'achat, ni bouton de suppression, rien. Elles reviennent à la fin.
 - La **trainée** ne se déclenche que pendant les parties (jamais au spawn).
 - Le score s'affiche sur le HUD (devise `score`) et est sauvegardé dans
-  PlayerDb (`hv.score`), les skins dans `hv.skins`.
+  PlayerDb (`hv.score`), les skins (nametag, fond, trainée, arme) dans
+  `hv.skins`.
 
 ## Commandes en jeu
 
@@ -102,7 +113,7 @@ npm run watch   # reconstruction automatique
 - `src/core/` est pur (aucun appel à `api`) : c'est ce qui le rend testable.
 - Textes visibles en jeu en **anglais** ; commentaires, commits et docs en
   **français**. Zéro emoji.
-- Bundle limité à **512 000 caractères** (actuellement ~30 k).
+- Bundle limité à **512 000 caractères** (actuellement ~36 k).
 
 ## Règles détaillées
 
@@ -116,10 +127,15 @@ npm run watch   # reconstruction automatique
 - **Fin de partie** : uniquement quand **tous** les survivants sont
   capturés. Aucune limite de temps, aucune victoire par traversées. Si le
   lobby reste sans aucun chasseur, un survivant est promu dans la foulée.
-- **Toucher** : distance 3D ≤ `2.2` blocs, autorisé **tant que ni le
-  chasseur ni le survivant n'a passé la ligne cible**. Passé la ligne
-  (zone d'arrivée) : plus personne n'atteint personne — le mur reste une
-  barrière d'attaque des deux côtés.
+- **Toucher** : distance 3D ≤ `2.2` blocs **ou coup porté**
+  (`onPlayerDamagingOtherPlayer`, qui plafonne toujours les dégâts à 1),
+  autorisé **tant que ni le chasseur ni le survivant n'a passé la ligne
+  cible**. Passé la ligne (zone d'arrivée) : plus personne n'atteint
+  personne — le mur reste une barrière d'attaque des deux côtés. Seul un
+  chasseur convertit un survivant, jamais l'inverse.
+- **Visée** : chaque joueur reçoit `canAttack = true` à sa connexion
+  (réglage vu par tous, valable aussi pour les futurs arrivants) : sans
+  lui, la visée ne se pose même pas sur un autre joueur.
 - **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;
   seul un survivant reçoit les deux `setWalkThroughRect` (accordés au
   départ, retirés à la conversion, à la promotion et à la fin de partie).

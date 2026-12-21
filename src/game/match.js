@@ -12,6 +12,7 @@ import { RULES, SCORE, SPAWN_POS } from "../config.js";
 import { createGame, forceStart, step } from "../core/engine.js";
 import { getNow, getOnlinePlayers, getPos } from "../utils/safe.js";
 import { COLOURS, bold, text } from "../utils/text.js";
+import * as combat from "./combat.js";
 import * as hud from "./hud.js";
 import * as maps from "./maps.js";
 import * as score from "./score.js";
@@ -30,9 +31,36 @@ function ensureGame() {
   return game;
 }
 
-/** Nametag : rôle du moteur + couleur de skin du joueur. */
+/** Nametag : rôle du moteur + couleurs de skin du joueur (nom et fond). */
 function tag(playerId, role) {
-  hud.setNametag(playerId, role, skins.nametagColour(playerId));
+  hud.setNametag(
+    playerId,
+    role,
+    skins.nametagColour(playerId),
+    skins.nametagBackground(playerId),
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Coups portés (`onPlayerDamagingOtherPlayer`)
+ * ------------------------------------------------------------------ */
+
+/* File des hits reçus du callback de dégats, vidée à chaque tick vers le
+ * moteur (`ctx.hits`) : la décision (conversion ou non) reste dans
+ * `core/engine.js`, avec les mêmes règles de zone que le toucher par
+ * distance. */
+const pendingHits = [];
+
+/**
+ * Un joueur frappe un autre. Renvoie `1` pour plafonner les dégâts à 1
+ * (« il n'y a pas de gros dégâts ») : le hit sert à CONVERTIR, pas à
+ * tuer. Appelé par le callback Bloxd, hors tick.
+ */
+export function onDamage(attackingPlayer, damagedPlayer) {
+  if (attackingPlayer && damagedPlayer && attackingPlayer !== damagedPlayer) {
+    pendingHits.push({ from: attackingPlayer, to: damagedPlayer });
+  }
+  return 1;
 }
 
 /** Instantané du monde pour le moteur : joueurs + positions. */
@@ -54,6 +82,10 @@ export function onTick() {
   const now = getNow();
   const players = getOnlinePlayers();
 
+  /* Première passe : les joueurs déjà présents au chargement du code
+   * doivent pouvoir être visés et frappés (canAttack). */
+  combat.sweepAttack(players);
+
   /* La partie va démarrer ce tick : le vote est décompté AVANT le
    * moteur, pour que l'arène de la nouvelle partie soit déjà la
    * gagnante (placements, flèches, murs traversables — tout part de là). */
@@ -65,7 +97,8 @@ export function onTick() {
 
   const arena = maps.currentArena();
   const positions = snapshot(players);
-  const events = step(state, { now, players, positions, random: Math.random, arena });
+  const hits = pendingHits.splice(0, pendingHits.length);
+  const events = step(state, { now, players, positions, random: Math.random, arena, hits });
   for (const event of events) applyEvent(state, event, players);
 
   /* Trainées : uniquement pendant les parties (choix du joueur). */
@@ -86,6 +119,9 @@ export function onPlayerJoin(playerId) {
   score.initPlayer(playerId);
   skins.load(playerId);
 
+  /* Cible visible et frappable pour les autres (canAttack). */
+  combat.enableAttack(playerId);
+
   /* On est toujours téléporté au spawn en rejoignant. */
   hud.teleport(playerId, SPAWN_POS);
   if (state.phase === "running") {
@@ -105,6 +141,7 @@ export function onPlayerLeave(playerId) {
   maps.forget(playerId);
   skins.forget(playerId);
   score.forget(playerId);
+  combat.forget(playerId);
   /* Les votes ont changé : le shop des autres se recalcule. */
   shop.renderAll(ensureGame().phase);
 }
@@ -164,6 +201,8 @@ function applyStart(state, event) {
     hud.clearArrow(id);
     /* Le décor reste solide pour un chasseur. */
     walls.revoke(id, state.arena);
+    /* Son arme cosmétique (ou l'épée de bois par défaut). */
+    combat.armHunter(id);
   }
   for (const id of event.runners) {
     hud.teleport(id, event.placements[id]);
@@ -195,6 +234,8 @@ function applyCaught(state, event) {
   hud.clearArrow(event.runnerId);
   /* Converti : les murs redeviennent solides pour lui. */
   walls.revoke(event.runnerId, state.arena);
+  /* Il chasse dans la foulée : il reçoit son arme. */
+  combat.armHunter(event.runnerId);
 
   /* Barème : +5 points par attrapage, crédités en direct. */
   if (SCORE.catch > 0) {
@@ -241,6 +282,7 @@ function applyPromoted(state, event) {
   tag(event.id, "hunter");
   hud.clearArrow(event.id);
   walls.revoke(event.id, state.arena);
+  combat.armHunter(event.id);
 }
 
 function applyEnd(state, event, players) {
@@ -280,6 +322,9 @@ function applyEnd(state, event, players) {
     tag(id, role);
     /* Fin de partie : les murs redeviennent solides pour tout le monde. */
     walls.revoke(id, state.arena);
+    /* Les armes cosmétiques sont retirées : la prochaine partie les
+     * redonnera (nouveau tirage, nouvelle variante éventuelle). */
+    combat.disarm(id);
   }
 }
 

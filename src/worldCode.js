@@ -9,7 +9,7 @@
  * `src/config.js`, puis coller le bundle dans F8.
  */
 
-import { onCommand, onPlayerJoin as handlePlayerJoin, onPlayerLeave as handlePlayerLeave, onTick } from "./game/match.js";
+import { onCommand, onDamage, onPlayerJoin as handlePlayerJoin, onPlayerLeave as handlePlayerLeave, onTick } from "./game/match.js";
 import * as shop from "./game/shop.js";
 import { hasApi, reportError } from "./utils/safe.js";
 
@@ -53,6 +53,17 @@ onPlayerBoughtShopItem = (playerId, categoryKey, itemKey) => {
     shop.onBought(playerId, categoryKey, itemKey);
   } catch (error) {
     reportError("onPlayerBoughtShopItem", error);
+  }
+};
+
+/* Coup porté entre deux joueurs : conversion si la cible court encore,
+ * dégâts plafonnés à 1 dans tous les cas (retour numérique du callback). */
+onPlayerDamagingOtherPlayer = (attackingPlayer, damagedPlayer) => {
+  try {
+    return onDamage(attackingPlayer, damagedPlayer);
+  } catch (error) {
+    reportError("onPlayerDamagingOtherPlayer", error);
+    return 1;
   }
 };
 
