@@ -111,9 +111,12 @@ posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
 
 1. **Traversée** — `src/game/walls.js` appelle `setWalkThroughRect(joueur,
    pos1, pos2, type)` une fois par mur : `CAN_WALK_THROUGH` (1) pour les
-   survivants, jamais pour les chasseurs. Accordé au départ de la partie,
-   retiré à la conversion (`caught`), à la promotion (`promoted`) et à la
-   fin (`end`). Les deux rects (`wallRects`) vivent dans `src/config.js`.
+   survivants sur les deux murs ; pour un **chasseur** (`grantHunter`),
+   seul le mur de la **zone de départ** (ligne `lineA`) est ouvert — une
+   fois relâché du gel, il peut y entrer pour décourager ceux qui y
+   attendent —, l'autre mur reste solide. Accordé à l'attribution des
+   rôles (`start`, `caught`, `promoted`), retiré à la fin (`end`). Les
+   deux rects (`wallRects`) vivent dans `src/config.js`.
 2. **Détection de la largeur** — ces bornes sont une **grille de
    départ** : à chaque tick, `walls.resolveArena` prolonge les rects le
    long des blocs « Invisible Solid » réellement posés (`getBlock`),

@@ -3,8 +3,9 @@
  * Le propriétaire a posé des blocs "Invisible Solid" sur les deux murs de
  * l'arène : ils bloquent TOUT le monde, chasseurs comme survivants.
  * Chaque survivant reçoit un rect traversable sur chaque mur (deux appels
- * par joueur) — les chasseurs, eux, ne reçoivent jamais rien et restent
- * bloqués par le décor.
+ * par joueur). Le chasseur ne reçoit que le mur de la zone de départ
+ * (`grantHunter`, ligne `lineA`) : une fois relâché, il peut y entrer
+ * pour décourager ceux qui y attendraient — l'autre mur reste solide.
  *
  * Accordé au départ de la partie (survivants), retiré à chaque conversion
  * et à la fin de la partie. Les bornes de `src/config.js` (`wallRects`)
@@ -154,4 +155,24 @@ export function grant(playerId, arena) {
 export function revoke(playerId, arena) {
   if (!arena || !arena.wallRects) return;
   for (const rect of arena.wallRects) setRect(playerId, rect, DEFAULT_WALK_THROUGH);
+}
+
+/** Chasseur : seul le mur de la zone de départ (celui de la ligne
+ * `lineA`) est ouvert pour lui — il peut y entrer une fois relâché, pour
+ * décourager les survivants qui y attendraient ; l'autre mur reste
+ * solide. */
+export function grantHunter(playerId, arena) {
+  if (!arena || !arena.wallRects) return;
+  for (const rect of arena.wallRects) {
+    const type = touchesLine(rect, arena.lineA) ? CAN_WALK_THROUGH : DEFAULT_WALK_THROUGH;
+    setRect(playerId, rect, type);
+  }
+}
+
+/** Ce rect est-il celui d'un plan de ligne donné (ex. `lineA`) ? */
+function touchesLine(rect, line) {
+  if (line === undefined) return false;
+  const z1 = Math.min(rect.pos1[2], rect.pos2[2]);
+  const z2 = Math.max(rect.pos1[2], rect.pos2[2]);
+  return z1 <= line && line <= z2;
 }
