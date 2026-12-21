@@ -51,7 +51,7 @@ ouvrir le jeu.
 ## 3. Le cycle de vie
 
 ```
-intermission (15 s au spawn, compte à rebours des 5 dernières secondes)
+intermission (30 s au spawn, compte à rebours des 5 dernières secondes)
     │  assez de joueurs (≥ 2) ?  -> décompte du vote des maps AVANT le
     │                               départ : l'arène gagnante devient celle
     │                               de la partie qui commence
@@ -61,7 +61,7 @@ start : rôles tirés, TOUT LE MONDE téléporté et étalé
     │   chasseurs  -> milieu   (z = 64),  idem
     │   chasseurs  : arme cosmétique (Wood Sword ou variante achetée)
     │   murs : les survivants reçoivent les 2 rects traversables,
-    │          les chasseurs non (le décor les bloque)
+    │          le chasseur seulement celui de la zone de départ
     │   shop entier -> hidden: true (pendant la partie, aucun bouton)
     │
     │   CHOIX (avant chaque manche, y compris la première) :
@@ -74,9 +74,10 @@ running, à chaque tick (20/s) :
     0b. choix      : pendant la tentative hero, seuls le hero compte
                      aux traversées et seul il est attrapable ; les
                      autres survivants restent à l'arrêt (vitesse 0)
-    1. coups       : chaque coup porté (ctx.hits) convertit si un
-                     chasseur frappe un survivant — mêmes règles de
-                     zone que la distance, un seul attrapage par tick
+    1. coups       : seul un coup Hunter > Runner est accepté (1 dégât,
+                     sinon "preventDamage") et mis en file (ctx.hits) :
+                     il convertit — mêmes règles de zone que la
+                     distance, un seul attrapage par tick
     2. touchers    : distance 3D ≤ 2.2, tant que PERSONNE n'a passé
                      la ligne cible (passé la ligne : sécurité)
     3. traversées  : le côté observé change -> franchissement du mur
@@ -89,7 +90,7 @@ running, à chaque tick (20/s) :
 end (uniquement si plus aucun survivant) :
     message du vainqueur, points de classement, murs solides pour tous,
     flèches levées, tout le monde au spawn
-    └──> intermission (15 s) -> nouvelle partie (tirage au hasard)
+    └──> intermission (30 s) -> nouvelle partie (tirage au hasard)
 ```
 
 ### Fin de partie
@@ -103,17 +104,18 @@ traversées, pas d'abandon. Si les chasseurs disparaissent (déconnexion),
 un survivant est promu dans le même tick (`promoted`) — la partie reprend
 ou se termine si le promu était le dernier survivant.
 
-## 4. Les murs : solides pour tous, traversables pour les survivants
+## 4. Les murs : traversables pour les survivants, côté départ pour le chasseur
 
 Les deux murs (`z = 37` et `z = 90`) sont des **blocs « Invisible Solid »**
 posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
 — il n'y a plus aucun confinement à téléporter.
 
 1. **Traversée** — `src/game/walls.js` appelle `setWalkThroughRect(joueur,
-   pos1, pos2, type)` une fois par mur : `CAN_WALK_THROUGH` (1) pour
-   **chaque joueur de la partie**, survivant comme chasseur — le
-   chasseur doit pouvoir aller décourager l'attente, zone de départ
-   comme zone d'arrivée (les deux cas de figure). Accordé à
+   pos1, pos2, type)` une fois par mur. Le survivant reçoit
+   `CAN_WALK_THROUGH` (1) sur **les deux murs** (`walls.grant`) ; le
+   chasseur reçoit `grantHunter` : seul le mur de la **zone de départ**
+   (celui de la ligne `lineA`) est ouvert — le mur de l'arrivée (ligne
+   cible) reste `DEFAULT`, il ne franchit pas la ligne cible. Accordé à
    l'attribution des rôles (`start`, `caught`, `promoted`), retiré à la
    fin (`end`). Les rects (`wallRects`) vivent dans `src/config.js`.
 2. **Détection de la largeur** — ces bornes sont une **grille de
@@ -208,15 +210,18 @@ et les annonce joueur par joueur.
 
 **Coups portés** — le callback Bloxd `onPlayerDamagingOtherPlayer`
 (`src/worldCode.js`) ne décide rien : il délègue à `match.onDamage`, qui
-**plafonne toujours les dégâts à 1** (retour `1`) et met le couple
-`{ from, to }` en file d'attente. Le tick suivant, la file est vidée dans
-`ctx.hits` et le moteur applique **les mêmes règles de zone que le
-toucher par distance** : seul un chasseur convertit un survivant, les
-positions des deux sont requises, passé la ligne cible personne n'atteint
-personne, et la déduplication partagée (`alreadyCaught`) garantit **un
-seul attrapage par tick** même si le coup et la distance touchent
-ensemble. Hors partie, la file est vidée dans une intermission qui
-l'ignore : le coup est reporté, jamais converti.
+n'accepte que **Hunter > Runner** (déjà en partie) : retour `1`,
+dégâts plafonnés à 1, couple `{ from, to }` mis en file d'attente.
+**Tout autre sens** (survivant sur chasseur, chasseur sur chasseur, hors
+partie) renvoie `"preventDamage"` et ne met rien en file. Le tick
+suivant, la file est vidée dans `ctx.hits` et le moteur applique
+**les mêmes règles de zone que le toucher par distance** : seul un
+chasseur convertit un survivant, les positions des deux sont requises,
+passé la ligne cible personne n'atteint personne, et la déduplication
+partagée (`alreadyCaught`) garantit **un seul attrapage par tick** même
+si le coup et la distance touchent ensemble. Hors partie, la file est
+vidée dans une intermission qui l'ignore : le coup est reporté, jamais
+converti.
 
 **Armes cosmétiques** — `src/game/combat.js` équipe les chasseurs à
 chaque prise de rôle (départ `start`, conversion `caught`, relais
@@ -225,6 +230,14 @@ l'objet par défaut `WEAPON_DEFAULT` (« Wood Sword », gratuit). L'objet
 est réel (`api.giveItem`) : il change l'apparence tenue, pas les règles.
 La fin de partie (`end`) le retire (`disarm`) — la prochaine partie
 redonne selon le nouveau tirage et la variante éventuellement équipée.
+
+**Inventaire** — `match.sweepInventory` (pompe depuis `match.onTick`,
+throttle `RULES.inventorySweepMs` = 1 s) appelle `api.clearInventory`
+sur **chaque joueur** : les objets étrangers (ramassés, laissés par le
+décor) sont purgés très souvent. En cours de partie, le chasseur est
+**réarmé juste après** son balayage (`combat.rearm` : `held.set` +
+`give`). `onPlayerDropItem` (callback Bloxd) renvoie toujours
+`"preventDrop"` : aucun objet ne tombe au sol.
 
 **Visée** — `canAttack` (réglage d'entity, défaut `false`) est activé
 pour chaque joueur à sa connexion (`setEveryoneSettingForPlayer` avec
@@ -243,10 +256,12 @@ direction du regard, `-10` en y), son effet de particules `z-particle`
 `animateEntity(id, kneeSlide, 0, 1)` (schéma `AnimationSchema` :
 260 ms, `loop: false`, 6 nœuds). Seul le cadre est nôtre : phase
 `running`, rôle survivant, pas de gel, et recharge
-`RULES.dashCooldownMs` (10 s) par joueur stockée dans `state.dashAt`
+`RULES.dashCooldownMs` (2 s) par joueur stockée dans `state.dashAt`
 **avant** l'exécution ; un clic pendant la recharge envoie au joueur
 seul `sendFlyingMiddleMessage(id, [{str:"Huss", color #E2CE73},
-{str:" not ready"}], 100, 1000)`. Nouveau callback : `onPlayerClick`.
+{str:" not ready"}, {str:" Ns", color #E2CE73}], 100, 1000)` — `N`
+étant les **secondes restantes** (`Math.ceil`). Nouveau callback :
+`onPlayerClick`.
 
 ## 9. Le choix Hero / Chicken entre deux manches
 
@@ -267,6 +282,10 @@ moteur (voir aussi README) :
    catégorie `hv.choice` est configurée **pour lui seul**
    (`configureShopCategoryForPlayer`), deux tuiles sont créées (Hero,
    Chicken) et son shop s'ouvre (`openShop`, forcé sur la catégorie).
+   **Jamais deux fois de suite la même personne** : si le pool compte
+   plus d'un survivant, `game.lastChoiceId` est écarté du tirage
+   (`engine.stepRunning`) — le hasard reste du hasard, sans répétition
+   immédiate.
 3. **Réponse** — le clic passe par `onPlayerBoughtShopItem` →
    `match.onChoiceBought`, qui note `choiceAnswer` ; le moteur consomme
    au tick suivant (`choiceMade`). Sans réponse en 10 s
@@ -318,10 +337,12 @@ Trois catégories de shop, des tuiles **par joueur** (`createShopItemForPlayer`)
   images sont des noms **vérifiés** dans la doc Bloxd (`block-names` /
   `item-names`) : « Block of Gold » et « Beacon », pas les faux noms
   « Gold Block » / « Glowstone ».
-- **`hv.weapons`** — 71 variantes d'armes cosmétiques (Sword, Dagger,
-  Club, Mace, Whip ; tous les paliers sauf les lances et les
-  boomerangs), de la Wood Sword **gratuite** aux variantes à 70. Elles
-  changent l'objet tenu par le chasseur, jamais les règles (voir §8).
+- **`hv.weapons`** — 57 variantes d'armes cosmétiques (Sword, Dagger,
+  Club, Mace ; tous les paliers sauf fouets, lances et boomerangs — les
+  fouets ont une plus grande portée et attirent les joueurs : ce ne sont
+  pas de simples skins), de la Wood Sword **gratuite** aux variantes à
+  70. Elles changent l'objet tenu par le chasseur, jamais les règles
+  (voir §8).
 
 Trois règles structurantes :
 
@@ -336,6 +357,12 @@ Trois règles structurantes :
 3. **Persistance.** Score dans PlayerDb `hv.score` (+ Currency `score`
    persistante pour le HUD), skins dans `hv.skins`
    (`{ owned, nt, bg, tr, wp }`), relus à chaque connexion.
+4. **Réaffichage échelonné.** `shop.renderAll` (vote, début/fin de
+   partie) ne fait qu'empiler la file `pendingRenders` —
+   `shop.onTick`, pompé par `match.onTick`, ne rend qu'**un joueur par
+   tick** (ceux qui sont partis sont sautés) : re-montrer tout le monde
+   dans le même tick faisait laguer le jeu. Les rendus personnels
+   (connexion, choix, achat de skin) restent directs.
 
 Les **trainées** (`skins.onTick`) n'émettent des particules
 (`api.playParticleEffect`) que si `phase === "running"` et au plus une fois

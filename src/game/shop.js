@@ -195,9 +195,23 @@ export function render(playerId, phase) {
   }
 }
 
-/** Rendu pour tout le monde (votes comptés, scores changés…). */
+/* File du rendu échelonné : réafficher tout le monde dans le même tick
+ * fait laggé le jeu — un joueur par tick suffit (remplacée à chaque
+ * nouvel affichage collectif). */
+let pendingRenders = [];
+
+/** Rendu pour tout le monde (votes comptés, scores changés…) — mis en
+ * file, puis rendu un joueur par tick (`onTick`). */
 export function renderAll(phase) {
-  for (const id of getOnlinePlayers()) render(id, phase);
+  pendingRenders = getOnlinePlayers().map((id) => ({ id, phase }));
+}
+
+/** Pompé à chaque tick de partie (`match.onTick`) : un joueur de la
+ * file rendu à la fois, ceux qui sont partis sont sautés. */
+export function onTick() {
+  if (pendingRenders.length === 0) return;
+  const { id, phase } = pendingRenders.shift();
+  if (getOnlinePlayers().indexOf(id) !== -1) render(id, phase);
 }
 
 /* ------------------------------------------------------------------ *

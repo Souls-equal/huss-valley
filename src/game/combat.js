@@ -58,6 +58,14 @@ export function disarm(playerId) {
   held.delete(playerId);
 }
 
+/** Après un balayage d'inventaire : remet l'arme du chasseur (l'inventaire
+ * vient d'être vidé, rien à retirer). */
+export function rearm(playerId) {
+  const item = skins.weaponItem(playerId) || WEAPON_DEFAULT;
+  held.set(playerId, item);
+  give(playerId, item);
+}
+
 /** Oublie un joueur parti (son inventaire part avec lui). */
 export function forget(playerId) {
   held.delete(playerId);

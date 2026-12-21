@@ -2,7 +2,7 @@
  *
  * Une partie est une suite de traversées (« legs ») :
  *
- *   intermission (15 s au spawn)
+ *   intermission (30 s au spawn)
  *     -> départ : 1 chasseur au hasard, tous les autres survivants
  *     -> les survivants doivent atteindre l'autre ligne ; un toucher
  *        (distance OU coup porté, cf. ctx.hits) les convertit
@@ -13,7 +13,7 @@
  *     -> la partie ne s'arrête QUE quand tous les survivants sont
  *        capturés (victoire des chasseurs) — pas de temps limite, pas de
  *        victoire par traversées
- *     -> tp au spawn, 15 s, nouvelle partie (tirage au hasard)
+ *     -> tp au spawn, 30 s, nouvelle partie (tirage au hasard)
  *
  * L'arène vient du contexte (`ctx.arena`) : chaque map a sa géométrie et
  * le vote des joueurs change l'arène d'une partie à l'autre (voir
@@ -121,6 +121,10 @@ export function createGame(now) {
     /* Esquive des survivants (`match.onPlayerClick`) : horodatage de
      * fin de recharge par joueur (id -> timestamp). */
     dashAt: {},
+    /* Dernier survivant tiré pour le choix Hero / Chicken : on ne reprend
+     * jamais deux fois de suite la même personne (tant qu'il y en a
+     * d'autres). */
+    lastChoiceId: null,
   };
 }
 
@@ -347,7 +351,16 @@ function stepRunning(game, ctx, events) {
         if (pool.length === 0) {
           game.choice = null;
         } else {
-          const picked = pool[Math.floor(ctx.random() * pool.length)];
+          /* Jamais deux fois de suite la même personne tant qu'il en
+           * reste d'autres : le tirage reste au hasard, mais sans
+           * répétition immédiate qui donne l'impression de favoris. */
+          let candidates = pool;
+          if (pool.length > 1 && game.lastChoiceId) {
+            const rest = pool.filter((id) => id !== game.lastChoiceId);
+            if (rest.length > 0) candidates = rest;
+          }
+          const picked = candidates[Math.floor(ctx.random() * candidates.length)];
+          game.lastChoiceId = picked;
           game.choice = {
             phase: "awaiting",
             forId: picked,

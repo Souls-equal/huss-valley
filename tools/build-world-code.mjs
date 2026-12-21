@@ -33,6 +33,7 @@ const CALLBACKS = [
   "onPlayerLeave",
   "onPlayerBoughtShopItem",
   "onPlayerDamagingOtherPlayer",
+  "onPlayerDropItem",
   "onPlayerClick",
   "playerCommand",
 ];
@@ -56,6 +57,7 @@ const REQUIRED_CALLS = [
   "setWalkThroughRect",
   "giveItem",
   "removeItemName",
+  "clearInventory",
   "setEveryoneSettingForPlayer",
   "configureShopCategoryForPlayer",
   "openShop",
