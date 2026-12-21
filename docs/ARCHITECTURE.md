@@ -26,7 +26,7 @@ Le code ne construit rien : il **mesure des positions**, **téléporte** et
 src/config.js        coordonnées, règles, MAPS, SCORE, SKINS, CURRENCY
 src/core/engine.js   le moteur PUR : états, touchers, traversées, classement
 src/game/match.js    la boucle de ticks : coups reçus, choix Hero/Chicken,
-                     votes -> moteur -> effets (y compris l'épinglage)
+                     votes -> moteur -> effets (gel des joueurs)
 src/game/combat.js   arme cosmétique des chasseurs + réglage canAttack
 src/game/hud.js      téléports, messages, nametags (couleur et fond de skin), flèche
 src/game/shop.js     tuiles du shop par joueur (vote des maps, skins, armes)
@@ -65,15 +65,15 @@ start : rôles tirés, TOUT LE MONDE téléporté et étalé
     │   shop entier -> hidden: true (pendant la partie, aucun bouton)
     │
     │   CHOIX (avant chaque manche, y compris la première) :
-    │     gel de 2 s (tout le monde épinglé) -> tirage d'un survivant
-    │     -> page "Hero or Chicken" ouverte dans SON shop ; sans
-    │     réponse en 10 s -> Chicken
+    │     gel de 2 s (vitesse à 0, pas de téléport) -> tirage d'un
+    │     survivant -> page "Hero or Chicken" ouverte dans SON shop ;
+    │     sans réponse en 10 s -> Chicken
     ▼
 running, à chaque tick (20/s) :
     0. relais      : sans aucun chasseur, un survivant est promu
     0b. choix      : pendant la tentative hero, seuls le hero compte
                      aux traversées et seul il est attrapable ; les
-                     autres survivants restent épinglés
+                     autres survivants restent à l'arrêt (vitesse 0)
     1. coups       : chaque coup porté (ctx.hits) convertit si un
                      chasseur frappe un survivant — mêmes règles de
                      zone que la distance, un seul attrapage par tick
@@ -225,10 +225,12 @@ pose même pas sur un autre joueur.
 entre dans un mini-jeu de choix piloté par l'état `game.choice` du
 moteur (voir aussi README) :
 
-1. **Gel (2 s, `RULES.choiceDelayMs`)** — `match.updatePins` épingle
-   toutes les positions à chaque tick (`setPosition`) : ni toucher ni
-   traversée n'est possible, le moteur sort de `stepRunning` tant que le
-   choix n'est pas résolu.
+1. **Gel (2 s, `RULES.choiceDelayMs`)** — `match.updateFreeze` coupe la
+   vitesse de déplacement de tout le monde
+   (`setClientOption(id, "speedMultiplier", 0)`, remise à `1` à la
+   libération) : aucun téléport, les positions ne sont jamais
+   réappliquées. En parallèle, le moteur sort de `stepRunning` tant que
+   le choix n'est pas résolu — ni toucher ni traversée n'est possible.
 2. **Tirage** — un survivant au hasard reçoit `choicePrompt` : la
    catégorie `hv.choice` est configurée **pour lui seul**
    (`configureShopCategoryForPlayer`), deux tuiles sont créées (Hero,
@@ -240,8 +242,8 @@ moteur (voir aussi README) :
    **Chicken** par défaut.
 4. **Hero** — tentative solitaire (`phase: "hero"`, délai de 60 s
    `RULES.heroAttemptMs`) :
-   - les autres survivants restent épinglés : seuls le hero et les
-     chasseurs bougent ;
+   - les autres survivants restent à l'arrêt (vitesse 0) : seuls le
+     hero et les chasseurs courent ;
    - seules ses traversées comptent, seul il peut être attrapé (distance
      **et** coups portés) ;
    - s'il franchit la ligne : `heroCross` → **+25 Score directs**
@@ -254,9 +256,9 @@ moteur (voir aussi README) :
 
 Les tuiles de choix sont supprimées (`deleteShopItem`, repli
 `hidden: true`) dès la décision : la catégorie n'existe qu'en cours de
-manche. L'immobilisation est le **seul** endroit du jeu où les positions
-sont réappliquées à chaque tick — le reste du temps, les joueurs sont
-libres.
+manche. Le gel ne déplace **jamais** personne : il coupe simplement
+`speedMultiplier` à 0 puis le remet à 1 — pas de téléport en boucle,
+les joueurs gardent leur position.
 
 ## 10. La boutique : vote des maps, skins et armes
 
@@ -310,8 +312,9 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
   murs) n'est pas simulée par le banc d'essai : les positions sont
   déplacées à la main par les tests. Un essai en vrai monde reste à faire,
   avec deux comptes.
-- L'immobilisation du gel repose sur `setPosition` rappelé à chaque tick
-  (épinglage des positions) : à confirmer en vrai (priorité aux
-  déplacements des joueurs, ordre des positions imposées). Idem pour
-  `openShop(toggle, forceCategoryKey)` qui doit forcer la catégorie du
-  shop sur la page de choix pour le joueur qui décide.
+- L'immobilisation du gel repose sur `setClientOption(id,
+  "speedMultiplier", 0)` : à confirmer en vrai que `0` fige bien les
+  déplacements (marche, course, saut) et que la remise à `1` restaure
+  le comportement normal. Idem pour `openShop(toggle, forceCategoryKey)`
+  qui doit forcer la catégorie du shop sur la page de choix pour le
+  joueur qui décide.
