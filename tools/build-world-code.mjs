@@ -61,6 +61,8 @@ const REQUIRED_CALLS = [
   "openShop",
   "deleteShopItem",
   "applyImpulse",
+  "getPlayerFacingInfo",
+  "animateEntity",
 ];
 
 function validate(code) {

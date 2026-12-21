@@ -65,7 +65,7 @@ onPlayerBoughtShopItem = (playerId, categoryKey, itemKey) => {
 /* Clic dans le monde : esquive des survivants (dash vers le clic). */
 onPlayerClick = (playerId, wasAltClick, x, y, z) => {
   try {
-    handleClick(playerId, x, z);
+    handleClick(playerId);
   } catch (error) {
     reportError("onPlayerClick", error);
   }

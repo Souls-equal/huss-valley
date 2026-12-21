@@ -138,13 +138,10 @@ export const RULES = {
    * au-delà, les autres survivants sont libérés et continuent. */
   heroAttemptMs: 60_000,
 
-  /* Esquive des survivants : un clic dans le monde donne une
-   * impulsion horizontale vers le clic (le y ne change pas), avec des
-   * particules derrière. Recharge de 10 s par joueur. */
+  /* Esquive des survivants (clic) : code du propriétaire — impulsion
+   * dans la direction du regard, particules derrière, genou glissé.
+   * Recharge de 10 s par joueur. */
   dashCooldownMs: 10_000,
-  /* Magnitude de l'impulsion (vitesse horizontale ajoutée). L'échelle
-   * vient de la doc : « Push the player » = applyImpulse(myId, 9, 0, 9). */
-  dashImpulse: 9,
 };
 
 /** Cadence de Bloxd : 20 ticks par seconde (utilisé pour l'affichage HUD). */
