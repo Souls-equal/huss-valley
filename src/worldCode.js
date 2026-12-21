@@ -9,7 +9,8 @@
  * `src/config.js`, puis coller le bundle dans F8.
  */
 
-import { onCommand, onDamage, onPlayerJoin as handlePlayerJoin, onPlayerLeave as handlePlayerLeave, onTick } from "./game/match.js";
+import { SHOP } from "./config.js";
+import { onChoiceBought, onCommand, onDamage, onPlayerJoin as handlePlayerJoin, onPlayerLeave as handlePlayerLeave, onTick } from "./game/match.js";
 import * as shop from "./game/shop.js";
 import { hasApi, reportError } from "./utils/safe.js";
 
@@ -50,6 +51,11 @@ onPlayerLeave = (playerId) => {
 
 onPlayerBoughtShopItem = (playerId, categoryKey, itemKey) => {
   try {
+    /* Le choix Hero / Chicken appartient à la boucle de partie. */
+    if (categoryKey === SHOP.choiceCategory) {
+      onChoiceBought(playerId, itemKey);
+      return;
+    }
     shop.onBought(playerId, categoryKey, itemKey);
   } catch (error) {
     reportError("onPlayerBoughtShopItem", error);

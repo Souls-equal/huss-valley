@@ -61,6 +61,11 @@ export function createWorld() {
     inventoryLog: [],
     /* setEveryoneSettingForPlayer : { playerId, setting, value, ... }. */
     everyoneSettings: [],
+    /* Appels openShop : { playerId, toggle, forceCategoryKey }. */
+    openedShops: [],
+    /* Réponse automatique au choix Hero/Chicken ("chicken" | "hero" |
+     * null) : le banc joue le survivant tiré au hasard. */
+    autoChoice: "chicken",
   };
 
   const api = {
@@ -202,6 +207,28 @@ export function createWorld() {
     setEveryoneSettingForPlayer(playerId, setting, value, includeNewJoiners) {
       state.everyoneSettings.push({ playerId, setting, value, includeNewJoiners });
     },
+
+    /* --- shop par joueur : choix Hero / Chicken --- */
+    configureShopCategoryForPlayer(playerId, categoryKey, config) {
+      state.shopCategories.set(playerId + "|" + categoryKey, { ...config });
+    },
+    openShop(playerId, toggle, forceCategoryKey) {
+      state.openedShops.push({
+        playerId,
+        toggle: !!toggle,
+        forceCategoryKey: forceCategoryKey || null,
+      });
+    },
+    deleteShopItem(categoryKey, itemKey) {
+      const suffix = "|" + categoryKey + "|" + itemKey;
+      let found = false;
+      for (const key of Array.from(state.shop.keys())) {
+        if (!key.endsWith(suffix)) continue;
+        state.shop.delete(key);
+        found = true;
+      }
+      if (!found) throw new Error("deleteShopItem: item missing: " + itemKey);
+    },
   };
 
   /* `Math.random` contrôlé : le tirage des chasseurs doit être prévisible. */
@@ -215,6 +242,21 @@ export function createWorld() {
   };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(BUNDLE, "utf8"), sandbox, { filename: "worldCode.js" });
+
+  /* Dès que la page du choix Hero/Chicken s'ouvre, le banc répond pour
+   * le survivant concerné (désactivable avec `setAutoChoice(null)`). */
+  function autoAnswerChoice() {
+    if (!state.autoChoice) return;
+    const want = state.autoChoice === "hero" ? "choice.hero" : "choice.chicken";
+    for (const [key, item] of state.shop) {
+      if (key.indexOf("|hv.choice|") === -1) continue;
+      if (!key.endsWith("|" + want)) continue;
+      if (item.hidden) continue;
+      const playerId = key.slice(0, key.indexOf("|"));
+      sandbox.onPlayerBoughtShopItem(playerId, "hv.choice", want, item, undefined);
+      return;
+    }
+  }
 
   return {
     api,
@@ -240,7 +282,13 @@ export function createWorld() {
       for (let i = 0; i < (times || 1); i++) {
         state.clock += 50;
         sandbox.tick();
+        autoAnswerChoice();
       }
+    },
+
+    /** Réponse automatique au choix : "chicken" (défaut), "hero", null. */
+    setAutoChoice(mode) {
+      state.autoChoice = mode;
     },
 
     /** Tout le chat, une ligne par message. */
@@ -371,6 +419,14 @@ export function createWorld() {
       let found = null;
       for (const entry of state.everyoneSettings) {
         if (entry.playerId === playerId && entry.setting === setting) found = { ...entry };
+      }
+      return found;
+    },
+    /** Dernier openShop pour ce joueur (null = jamais). */
+    openedShop(playerId) {
+      let found = null;
+      for (const entry of state.openedShops) {
+        if (entry.playerId === playerId) found = { ...entry };
       }
       return found;
     },

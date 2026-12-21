@@ -106,6 +106,18 @@ export function createGame(now) {
     catches: {}, // id -> attrapages faits par ce chasseur
     startedAt: 0,
     arena: null, // arène de la partie en cours (figée au départ)
+
+    /* Choix Hero / Chicken entre deux manches (voir stepRunning) :
+     *   null                        -> pas de choix en cours
+     *   { phase: "freeze", endsAt } -> tout le monde est immobilisé (2 s)
+     *   { phase: "awaiting", forId, answerEndsAt } -> un survivant tiré
+     *        au hasard a la page du choix ouverte (timeout -> chicken)
+     *   { phase: "hero", heroId, endsAt } -> traversée solitaire en cours
+     */
+    choice: null,
+    /* Réponse posée par le shop (`match.onChoiceBought`), consommée au
+     * tick suivant : "hero" | "chicken" | null. */
+    choiceAnswer: null,
   };
 }
 
@@ -204,6 +216,11 @@ function startMatch(game, ctx, events) {
     game.sides[id] = sideOf(placements[id], arena.axis, firstLine);
   }
 
+  /* Entre deux manches (y compris avant la première) : tout le monde
+   * est gelé 2 s, puis un survivant reçoit le choix Hero / Chicken. */
+  game.choiceAnswer = null;
+  game.choice = { phase: "freeze", endsAt: ctx.now + RULES.choiceDelayMs };
+
   events.push({ type: "start", hunters: hunters.slice(), runners, placements });
 }
 
@@ -222,6 +239,8 @@ function endMatch(game, winner, reason, now, events, players) {
   game.leg = 0;
   game.sides = {};
   game.crossed = {};
+  game.choice = null;
+  game.choiceAnswer = null;
   if (winner === "hunters" && RULES.carryOverRoles) {
     /* Plus aucun survivant : la prochaine partie sera tirée au hasard. */
     for (const id of Object.keys(game.roles)) game.roles[id] = "waiting";
@@ -302,6 +321,70 @@ function stepRunning(game, ctx, events) {
     }
   }
 
+  /* Choix Hero / Chicken entre deux manches : gel (freeze) → tirage du
+   * survivant (`choicePrompt`) → réponse du shop ou timeout → course.
+   * Un hero traverse seul pour un bonus ; Chicken = course normale. */
+  if (game.choice) {
+    const choice = game.choice;
+    if (choice.phase === "freeze") {
+      if (now >= choice.endsAt) {
+        const pool = players.filter((id) => game.roles[id] === "runner");
+        if (pool.length === 0) {
+          game.choice = null;
+        } else {
+          const picked = pool[Math.floor(ctx.random() * pool.length)];
+          game.choice = {
+            phase: "awaiting",
+            forId: picked,
+            answerEndsAt: now + RULES.choiceAnswerMs,
+          };
+          events.push({ type: "choicePrompt", id: picked });
+        }
+      }
+    } else if (choice.phase === "awaiting") {
+      const answer = game.choiceAnswer;
+      const chooserGone =
+        players.indexOf(choice.forId) === -1 || game.roles[choice.forId] !== "runner";
+      if (answer === "hero" || answer === "chicken") {
+        game.choiceAnswer = null;
+        if (answer === "hero") {
+          game.choice = { phase: "hero", heroId: choice.forId, endsAt: now + RULES.heroAttemptMs };
+          events.push({ type: "choiceMade", id: choice.forId, mode: "hero", reason: "picked" });
+        } else {
+          game.choice = null;
+          events.push({ type: "choiceMade", id: choice.forId, mode: "chicken", reason: "picked" });
+        }
+      } else if (chooserGone) {
+        game.choiceAnswer = null;
+        game.choice = null;
+        events.push({ type: "choiceMade", id: choice.forId, mode: "chicken", reason: "gone" });
+      } else if (now >= choice.answerEndsAt) {
+        game.choiceAnswer = null;
+        game.choice = null;
+        events.push({ type: "choiceMade", id: choice.forId, mode: "chicken", reason: "timeout" });
+      }
+    } else if (choice.phase === "hero") {
+      const heroGone =
+        players.indexOf(choice.heroId) === -1 || game.roles[choice.heroId] !== "runner";
+      if (heroGone) {
+        game.choice = null;
+        events.push({ type: "heroEnd", id: choice.heroId, reason: "gone" });
+      } else if (now >= choice.endsAt) {
+        game.choice = null;
+        events.push({ type: "heroEnd", id: choice.heroId, reason: "timeout" });
+      }
+    }
+  }
+
+  /* Gel : tant que le choix n'est pas résolu, personne ne se convertit
+   * ni ne franchit (la couche api épine les positions à chaque tick). */
+  if (game.choice && (game.choice.phase === "freeze" || game.choice.phase === "awaiting")) {
+    return events;
+  }
+  /* Traversée solitaire en cours : seul le hero est compté (et seul il
+   * peut être attrapé) — les autres survivants attendent. */
+  let heroId = game.choice && game.choice.phase === "hero" ? game.choice.heroId : null;
+
   /* 1. Touchers : distance 3D, mais UNIQUEMENT tant que ni le chasseur ni
    * le survivant n'a passé la ligne cible. Passé la ligne (zone
    * d'arrivée) : sécurité totale. Avant (terrain + zone de départ) :
@@ -324,6 +407,7 @@ function stepRunning(game, ctx, events) {
     const targetId = hit.to;
     if (game.roles[attackerId] !== "hunter") continue;
     if (game.roles[targetId] !== "runner") continue;
+    if (heroId && targetId !== heroId) continue; // pendant la tentative : le hero seul
     if (alreadyCaught.has(targetId)) continue;
     const attackerPos = positions[attackerId];
     const targetPos = positions[targetId];
@@ -338,6 +422,7 @@ function stepRunning(game, ctx, events) {
     const hunterPos = positions[hunterId];
     if (!hunterPos || pastGoal(hunterPos)) continue;
     for (const runnerId of runners) {
+      if (heroId && runnerId !== heroId) continue; // les autres attendent
       if (alreadyCaught.has(runnerId)) continue;
       const runnerPos = positions[runnerId];
       if (!runnerPos || pastGoal(runnerPos)) continue;
@@ -355,6 +440,12 @@ function stepRunning(game, ctx, events) {
     delete game.crossed[hit.runnerId];
     events.push({ type: "caught", runnerId: hit.runnerId, hunterId: hit.hunterId });
   }
+  /* Le hero attrapé met fin à la tentative : les autres sont libérés et
+   * terminent la manche normalement (il devient chasseur). */
+  if (heroId && caught.length > 0) {
+    game.choice = null;
+    heroId = null;
+  }
 
   /* Le dernier survivant touché dans ce tick : tous capturés -> fin. */
   const survivors = players.filter((id) => game.roles[id] === "runner");
@@ -363,8 +454,12 @@ function stepRunning(game, ctx, events) {
     return;
   }
 
-  /* 2. Traversées : le côté observé change -> la ligne est franchie. */
-  for (const id of survivors) {
+  /* 2. Traversées : le côté observé change -> la ligne est franchie.
+   * Pendant la tentative hero, seul le hero compte : les autres
+   * survivants attendent (positions épinglées par la couche api). */
+  const crossingIds = heroId ? [heroId] : survivors;
+  let heroCrossed = false;
+  for (const id of crossingIds) {
     const pos = positions[id];
     if (!pos) continue; // joueur en cours de chargement : on le reprendra
     const side = sideOf(pos, axis, line);
@@ -376,7 +471,15 @@ function stepRunning(game, ctx, events) {
       /* La traversée compte pour CE joueur, dès qu'il la fait — même si
        * les autres n'ont pas fini (il peut être attrapé ensuite). */
       game.crossings[id] = (game.crossings[id] || 0) + 1;
+      if (heroId && id === heroId) heroCrossed = true;
     }
+  }
+  /* Le hero a franchi la ligne : bonus direct (couche api) et les
+   * autres survivants sont libérés pour terminer la manche. */
+  if (heroCrossed) {
+    events.push({ type: "heroCross", id: heroId });
+    game.choice = null;
+    heroId = null;
   }
 
   /* Tous les survivants ont traversé : la manche est terminée. Tout le
@@ -411,5 +514,8 @@ function stepRunning(game, ctx, events) {
       game.sides[id] = sideOf(reposition[id], axis, newLine);
     }
     events.push({ type: "legDone", leg: game.leg, reposition });
+    /* Nouvelle manche : gel de 2 s puis nouveau choix Hero / Chicken. */
+    game.choiceAnswer = null;
+    game.choice = { phase: "freeze", endsAt: now + RULES.choiceDelayMs };
   }
 }

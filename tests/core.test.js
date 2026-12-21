@@ -46,12 +46,25 @@ function ctx(overrides) {
   );
 }
 
-/** Lance une partie et renvoie le premier événement `start`. */
+/**
+ * Résout le choix entre deux manches SANS bouger personne : les positions
+ * vides garantissent ni toucher ni traversée pendant le passage
+ * (gel 2 s -> prompt -> réponse `mode`, défaut Chicken).
+ */
+function passChoice(game, now, mode) {
+  const players = Object.keys(game.roles);
+  step(game, ctx({ now: now + RULES.choiceDelayMs + 50, players, positions: {} }));
+  game.choiceAnswer = mode || "chicken";
+  step(game, ctx({ now: now + RULES.choiceDelayMs + 100, players, positions: {} }));
+}
+
+/** Lance une partie, résout le choix initial et renvoie le `start`. */
 function startGame() {
   const game = createGame(T0);
   const events = step(game, ctx({}));
   assert.equal(events.length, 1);
   assert.equal(events[0].type, "start");
+  passChoice(game, INTERMISSION_END);
   return { game, start: events[0] };
 }
 
@@ -73,6 +86,10 @@ function playLegs(game, count) {
     const target = game.targetIsB ? [80.5, 33, 36] : [80.5, 33, 91];
     events.push(...step(game, ctx({ now, positions: { p1: target, p2: hunter } })));
     now += 50;
+    if (game.choice) {
+      passChoice(game, now); // gel + réponse avant la manche suivante
+      now += 50;
+    }
   }
   return events;
 }
@@ -273,6 +290,170 @@ test("hits are ignored while the game waits", () => {
   assert.equal(game.phase, "intermission");
 });
 
+test("the leg starts frozen: no catch, no crossing until the choice resolves", () => {
+  const game = createGame(T0);
+  const startEvents = step(game, ctx({}));
+  assert.equal(startEvents[0].type, "start");
+  assert.ok(game.choice && game.choice.phase === "freeze", "gel immédiat au départ");
+
+  /* Chasseur collé au survivant + coup porté : pendant le gel, rien. */
+  const frozen = step(
+    game,
+    ctx({
+      now: INTERMISSION_END + 50,
+      positions: { p1: [80, 33, 65], p2: [80, 33, 64] },
+      hits: [{ from: "p2", to: "p1" }],
+    }),
+  );
+  assert.equal(frozen.length, 0, "aucun événement pendant le gel");
+  assert.equal(frozen.filter((e) => e.type === "caught").length, 0);
+
+  /* Même une traversée immédiate est ignorée. */
+  const crossing = step(
+    game,
+    ctx({ now: INTERMISSION_END + 100, positions: { p1: [80.5, 33, 36], p2: HUNTER_MID.slice() } }),
+  );
+  assert.equal(crossing.filter((e) => e.type === "legDone").length, 0);
+
+  /* Fin du gel (2 s) : le survivant tiré au hasard reçoit le choix. */
+  const prompt = step(game, ctx({ now: INTERMISSION_END + RULES.choiceDelayMs + 50 }));
+  const choicePrompt = prompt.find((e) => e.type === "choicePrompt");
+  assert.ok(choicePrompt, "le choix est proposé");
+  assert.equal(choicePrompt.id, "p1"); // random 0.5 -> p2 chasseur
+  assert.equal(game.choice.phase, "awaiting");
+
+  /* Réponse Chicken (posée par le shop) : la partie tourne. */
+  game.choiceAnswer = "chicken";
+  const made = step(game, ctx({ now: INTERMISSION_END + RULES.choiceDelayMs + 100 }));
+  assert.ok(made.find((e) => e.type === "choiceMade" && e.mode === "chicken"));
+  assert.equal(game.choice, null);
+
+  /* Libéré : le toucher redevient possible. */
+  const run = step(
+    game,
+    ctx({
+      now: INTERMISSION_END + RULES.choiceDelayMs + 150,
+      positions: { p1: [80, 33, 65], p2: [80, 33, 64] },
+    }),
+  );
+  assert.equal(run.filter((e) => e.type === "caught").length, 1);
+});
+
+test("timeout: nobody answers and the pack runs together", () => {
+  const game = createGame(T0);
+  step(game, ctx({}));
+  step(game, ctx({ now: INTERMISSION_END + RULES.choiceDelayMs + 50 })); // prompt
+  assert.equal(game.choice.phase, "awaiting");
+  const events = step(
+    game,
+    ctx({ now: INTERMISSION_END + RULES.choiceDelayMs + RULES.choiceAnswerMs + 100 }),
+  );
+  const made = events.find((e) => e.type === "choiceMade");
+  assert.ok(made, "le timeout tranche");
+  assert.equal(made.mode, "chicken");
+  assert.equal(made.reason, "timeout");
+  assert.equal(game.choice, null);
+});
+
+test("hero mode: only the hero can be caught and only he crosses", () => {
+  const game = createGame(T0);
+  const players = ["p1", "p2", "p3"];
+  const positions = { p1: [80, 33, 64], p2: [79.5, 33, 92.5], p3: [80.5, 33, 92.5] };
+  const startEvents = step(
+    game,
+    ctx({ players, positions, now: INTERMISSION_END, random: () => 0.1 }),
+  );
+  assert.deepEqual(startEvents[0].hunters, ["p1"]); // floor(0.1 x 3) = 0
+
+  step(
+    game,
+    ctx({ players, positions, now: INTERMISSION_END + RULES.choiceDelayMs + 50, random: () => 0.1 }),
+  );
+  assert.equal(game.choice.forId, "p2"); // floor(0.1 x 2) = 0 -> premier survivant
+  game.choiceAnswer = "hero";
+  const made = step(
+    game,
+    ctx({ players, positions, now: INTERMISSION_END + RULES.choiceDelayMs + 100, random: () => 0.1 }),
+  );
+  assert.ok(made.find((e) => e.type === "choiceMade" && e.mode === "hero"));
+  assert.equal(game.choice.phase, "hero");
+
+  /* Le chasseur colle à l'autre survivant (le hero est loin) :
+   * personne d'autre n'est touchable pendant la tentative. */
+  const beside = step(
+    game,
+    ctx({
+      players,
+      positions: { p1: [81.5, 33, 92.5], p2: [70, 33, 92.5], p3: [81.5, 33, 92.5] },
+      now: INTERMISSION_END + RULES.choiceDelayMs + 150,
+    }),
+  );
+  assert.equal(beside.filter((e) => e.type === "caught").length, 0);
+
+  /* Le chasseur colle au hero : conversion + fin de la tentative. */
+  const caught = step(
+    game,
+    ctx({
+      players,
+      positions: { p1: [70, 33, 92.5], p2: [70, 33, 92.5], p3: [81.5, 33, 92.5] },
+      now: INTERMISSION_END + RULES.choiceDelayMs + 200,
+    }),
+  );
+  assert.equal(caught.filter((e) => e.type === "caught").length, 1);
+  assert.equal(game.roles.p2, "hunter");
+  assert.equal(game.choice, null, "tentative terminée");
+
+  /* p3 est libéré : sa traversée compte, la manche se termine. */
+  const released = step(
+    game,
+    ctx({
+      players,
+      positions: { p1: [80, 33, 64], p2: [80, 33, 64], p3: [80.5, 33, 36] },
+      now: INTERMISSION_END + RULES.choiceDelayMs + 250,
+    }),
+  );
+  assert.equal(released.filter((e) => e.type === "legDone").length, 1);
+});
+
+test("hero crosses alone: bonus event, then the others count again", () => {
+  const game = createGame(T0);
+  const players = ["p1", "p2", "p3"];
+  const positions = { p1: [80, 33, 64], p2: [79.5, 33, 92.5], p3: [80.5, 33, 92.5] };
+  const pass = (now) =>
+    step(game, ctx({ players, positions, now, random: () => 0.1 }));
+  pass(INTERMISSION_END);
+  pass(INTERMISSION_END + RULES.choiceDelayMs + 50);
+  game.choiceAnswer = "hero";
+  pass(INTERMISSION_END + RULES.choiceDelayMs + 100);
+
+  /* Le hero franchit la ligne : événement de bonus, tentative close. */
+  const cross = step(
+    game,
+    ctx({
+      players,
+      positions: { p1: [80, 33, 64], p2: [79.5, 33, 36], p3: [80.5, 33, 92.5] },
+      now: INTERMISSION_END + RULES.choiceDelayMs + 150,
+    }),
+  );
+  const heroCross = cross.find((e) => e.type === "heroCross");
+  assert.ok(heroCross, "traversée du hero signalée");
+  assert.equal(heroCross.id, "p2");
+  assert.equal(game.choice, null);
+  assert.equal(cross.filter((e) => e.type === "legDone").length, 0, "p3 attend encore");
+  assert.equal(game.crossings.p2, 1, "traversée créditée au hero");
+
+  /* p3 traverse à son tour : la manche est complète. */
+  const done = step(
+    game,
+    ctx({
+      players,
+      positions: { p1: [80, 33, 64], p2: [79.5, 33, 36], p3: [80.5, 33, 36] },
+      now: INTERMISSION_END + RULES.choiceDelayMs + 200,
+    }),
+  );
+  assert.equal(done.filter((e) => e.type === "legDone").length, 1);
+});
+
 test("no tag through a wall: past the line the survivor is safe", () => {
   const { game } = startGame();
   /* Le survivant est à 1.6 bloc du chasseur, mais DÉJÀ passé la ligne
@@ -336,6 +517,7 @@ test("one hunter cannot catch the same runner twice in a tick", () => {
   };
   const startEvents = step(game, ctx({ players, positions, now: INTERMISSION_END }));
   assert.equal(startEvents[0].type, "start");
+  passChoice(game, INTERMISSION_END);
   /* On re-tire les rôles pour fabriquer 3 chasseurs. */
   for (const id of ["h1", "h2", "h3"]) game.roles[id] = "hunter";
   game.roles.r1 = "runner";
@@ -359,6 +541,9 @@ test("a completed crossing repositions everyone for the next round", () => {
   const leg1 = after1.find((e) => e.type === "legDone");
   assert.deepEqual(leg1.reposition.p1, [80, 33, 35.5]);
   assert.deepEqual(leg1.reposition.p2, [80, 33, 64]);
+
+  /* Gel + choix Hero/Chicken avant de rejouer. */
+  passChoice(game, INTERMISSION_END + 50);
 
   /* Manche 2 : le retour au nord, depuis la ligne sud. */
   const after2 = step(

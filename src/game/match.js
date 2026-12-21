@@ -8,9 +8,9 @@
  * l'argent, pas du jeu).
  */
 
-import { RULES, SCORE, SPAWN_POS } from "../config.js";
+import { CURRENCY, RULES, SCORE, SHOP, SPAWN_POS } from "../config.js";
 import { createGame, forceStart, step } from "../core/engine.js";
-import { getNow, getOnlinePlayers, getPos } from "../utils/safe.js";
+import { getNow, getOnlinePlayers, getPos, hasApi, reportError } from "../utils/safe.js";
 import { COLOURS, bold, text } from "../utils/text.js";
 import * as combat from "./combat.js";
 import * as hud from "./hud.js";
@@ -101,9 +101,52 @@ export function onTick() {
   const events = step(state, { now, players, positions, random: Math.random, arena, hits });
   for (const event of events) applyEvent(state, event, players);
 
+  /* Immobilisation : gel avant le choix, puis (pendant la tentative
+   * hero) sauf le hero. Les positions épinglées sont réappliquées à
+   * chaque tick — c'est ce qui fige les joueurs en place. */
+  updatePins(state, players);
+
   /* Trainées : uniquement pendant les parties (choix du joueur). */
   skins.onTick(now, state.phase, players, positions);
   hud.updateHud(state, players, now);
+}
+
+/* ------------------------------------------------------------------ *
+ * Immobilisation des joueurs (gel + tentative hero)
+ * ------------------------------------------------------------------ */
+
+/* Positions épinglées (id -> [x, y, z]) et régime courant : "" (libre),
+ * "all" (tout le monde figé) ou "hero:<id>" (tout le monde sauf le
+ * hero, qui court). Le régime change seulement à frontière de manche. */
+let pinKey = "";
+const pinned = new Map();
+
+function updatePins(state, players) {
+  const choice = state.choice;
+  let key = "";
+  if (state.phase === "running" && choice) {
+    if (choice.phase === "freeze" || choice.phase === "awaiting") key = "all";
+    else if (choice.phase === "hero") key = "hero:" + choice.heroId;
+  }
+  if (key !== pinKey) {
+    pinKey = key;
+    pinned.clear();
+    if (key) {
+      for (const id of players) {
+        if (key !== "all" && (state.roles[id] !== "runner" || id === choice.heroId)) continue;
+        const pos = getPos(id);
+        if (pos) pinned.set(id, pos.slice());
+      }
+    }
+  } else if (key === "all") {
+    /* Arrivé pendant le gel : il est figé sur place lui aussi. */
+    for (const id of players) {
+      if (pinned.has(id)) continue;
+      const pos = getPos(id);
+      if (pos) pinned.set(id, pos.slice());
+    }
+  }
+  for (const [id, pos] of pinned) hud.teleport(id, pos);
 }
 
 /* ------------------------------------------------------------------ *
@@ -181,6 +224,22 @@ function applyEvent(state, event, players) {
 
     case "end":
       applyEnd(state, event, players);
+      break;
+
+    case "choicePrompt":
+      applyChoicePrompt(event);
+      break;
+
+    case "choiceMade":
+      applyChoiceMade(event);
+      break;
+
+    case "heroCross":
+      applyHeroCross(event);
+      break;
+
+    case "heroEnd":
+      applyHeroEnd(event);
       break;
 
     default:
@@ -326,6 +385,140 @@ function applyEnd(state, event, players) {
      * redonnera (nouveau tirage, nouvelle variante éventuelle). */
     combat.disarm(id);
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * Choix Hero / Chicken (entre deux manches)
+ * ------------------------------------------------------------------ */
+
+/** Supprime les deux tuiles de choix ouvertes pour ce survivant. */
+function clearChoiceTiles(playerId) {
+  for (const key of [SHOP.choiceHeroKey, SHOP.choiceChickenKey]) {
+    try {
+      if (hasApi("deleteShopItem")) api.deleteShopItem(SHOP.choiceCategory, key);
+    } catch (error) {
+      /* Repli si la suppression échoue : on cache la tuile. */
+      try {
+        if (hasApi("updateShopItemForPlayer")) {
+          api.updateShopItemForPlayer(playerId, SHOP.choiceCategory, key, { hidden: true });
+        }
+      } catch (_) {
+        /* La tuile n'existe plus : rien à faire. */
+      }
+    }
+  }
+}
+
+/** Ouvre la page du choix pour le survivant tiré au hasard. */
+function applyChoicePrompt(event) {
+  const id = event.id;
+  try {
+    if (hasApi("configureShopCategoryForPlayer")) {
+      api.configureShopCategoryForPlayer(id, SHOP.choiceCategory, {
+        customTitle: SHOP.choiceTitle,
+        description: SHOP.choiceDescription,
+        sortPriority: 5,
+      });
+    }
+    if (hasApi("createShopItemForPlayer")) {
+      api.createShopItemForPlayer(id, SHOP.choiceCategory, SHOP.choiceHeroKey, {
+        image: "Knight Sword",
+        customTitle: [bold("Hero", COLOURS.gold)],
+        description: [
+          text(
+            "Cross alone for +" +
+              SCORE.heroCross +
+              " " +
+              CURRENCY.label +
+              ". If caught, you become a Hunter.",
+            COLOURS.soft,
+          ),
+        ],
+        buyButtonText: [text("Choose", COLOURS.white)],
+        sortPriority: 10,
+        canBuy: true,
+      });
+      api.createShopItemForPlayer(id, SHOP.choiceCategory, SHOP.choiceChickenKey, {
+        image: "Chicken",
+        customTitle: [bold("Chicken", COLOURS.white)],
+        description: [text("Stay with the pack - everyone crosses together.", COLOURS.soft)],
+        buyButtonText: [text("Choose", COLOURS.white)],
+        sortPriority: 9,
+        canBuy: true,
+      });
+    }
+    if (hasApi("openShop")) api.openShop(id, false, SHOP.choiceCategory, false);
+  } catch (error) {
+    reportError("match.choicePrompt", error);
+  }
+  hud.announce([
+    bold(safeName(id), COLOURS.gold),
+    text(" must choose: ", COLOURS.soft),
+    bold("Hero", COLOURS.gold),
+    text(" or ", COLOURS.soft),
+    bold("Chicken", COLOURS.white),
+    text("!", COLOURS.soft),
+  ]);
+}
+
+/** Résultat du choix : tuiles supprimées + annonce. */
+function applyChoiceMade(event) {
+  clearChoiceTiles(event.id);
+  const name = safeName(event.id);
+  if (event.mode === "hero") {
+    hud.announce([
+      bold(name + " crosses as a HERO", COLOURS.gold),
+      text(" - alone, for the bonus!", COLOURS.soft),
+    ]);
+  } else if (event.reason === "picked") {
+    hud.announce([
+      text(name + " sticks with the pack - ", COLOURS.soft),
+      bold("Chicken!", COLOURS.white),
+    ]);
+  } else {
+    hud.announce([
+      text("No choice - ", COLOURS.soft),
+      bold("Chicken!", COLOURS.white),
+      text(" Everyone runs together.", COLOURS.soft),
+    ]);
+  }
+}
+
+/** Le hero a franchi la ligne : bonus direct, les autres sont libérés. */
+function applyHeroCross(event) {
+  score.addScore(event.id, SCORE.heroCross);
+  hud.announce([
+    bold(safeName(event.id) + " crossed as a HERO!", COLOURS.gold),
+    text(" +" + SCORE.heroCross + " " + CURRENCY.label + ".", COLOURS.soft),
+  ]);
+}
+
+/** Tentative hero interrompue (afk ou départ) : la course reprend. */
+function applyHeroEnd(event) {
+  hud.announce([
+    bold(safeName(event.id), COLOURS.gold),
+    text(
+      event.reason === "timeout"
+        ? " took too long - everyone runs!"
+        : " is out - everyone runs!",
+      COLOURS.soft,
+    ),
+  ]);
+}
+
+/**
+ * Clic sur une tuile `hv.choice` : note la réponse du survivant, que le
+ * moteur consomme au tick suivant. Renvoie `false` si la fenêtre du
+ * choix est déjà close (clic tardif, mauvais joueur…).
+ */
+export function onChoiceBought(playerId, itemKey) {
+  const state = ensureGame();
+  const choice = state.choice;
+  if (state.phase !== "running" || !choice || choice.phase !== "awaiting") return false;
+  if (choice.forId !== playerId) return false;
+  if (itemKey !== SHOP.choiceHeroKey && itemKey !== SHOP.choiceChickenKey) return false;
+  state.choiceAnswer = itemKey === SHOP.choiceHeroKey ? "hero" : "chicken";
+  return true;
 }
 
 function safeName(playerId) {
