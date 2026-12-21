@@ -64,6 +64,7 @@ const REQUIRED_CALLS = [
   "getPlayerFacingInfo",
   "animateEntity",
   "sendFlyingMiddleMessage",
+  "getBlock",
 ];
 
 function validate(code) {

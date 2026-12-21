@@ -73,8 +73,11 @@ parler. Le monde doit fournir :
 monde. Le code donne aux **seuls survivants** un `setWalkThroughRect` sur
 chaque mur (deux appels par joueur) — les chasseurs restent bloqués par le
 décor et tournent autour pour rejoindre la zone de départ. Les bornes des
-deux rects vivent dans `src/config.js` (`wallRects`) : à ajuster si le
-décor change.
+deux rects vivent dans `src/config.js` (`wallRects`) : elles servent de
+grille de départ, et le code **détecte tout seul** les blocs « Invisible
+Solid » posés (`getBlock`) pour prolonger la zone — si le décor s'étend,
+la largeur (lignes de traversée et flèches comprises) suit automatiquement.
+Rien de posé → bornes de config telles quelles.
 
 ## Installer dans Bloxd
 

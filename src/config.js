@@ -44,7 +44,10 @@ const VALLEY_ARENA = {
    * SEULS survivants via `setWalkThroughRect` (deux appels, voir
    * src/game/walls.js) — les chasseurs restent bloqués.
    * Bloc n entier = [n, n+1] ; les bornes couvrent le mur entier
-   * (x 65..94, y 33..38, épaisseur 1) avec une marge d'air inoffensive. */
+   * (x 65..94, y 33..38, épaisseur 1) avec une marge d'air inoffensive.
+   * Ces bornes servent de GRILLE DE DÉPART : `walls.resolveArena` les
+   * prolonge automatiquement le long des blocs réellement posés (détection
+   * via `getBlock`), et les lignes / flèches suivent la largeur trouvée. */
   wallRects: [
     { pos1: [65, 33, 37], pos2: [95, 39, 38] }, /* mur sud  (z = 37) */
     { pos1: [65, 33, 90], pos2: [95, 39, 91] }, /* mur nord (z = 90) */

@@ -706,6 +706,17 @@ test("every leg starts frozen until a runner picks Hero or Chicken", () => {
   assert.deepEqual(world.player("p1").pos, [70, 33, 64]);
 });
 
+test("a player leaving during the freeze does not log a clientOption error", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(300); // départ : tout le monde à l'arrêt (gel)
+  assert.equal(world.speed("p1"), 0);
+
+  world.leavePlayer("p1"); // quitte pile pendant le gel
+  world.tick(THROUGH_CHOICE); // dégel : on ne touche plus à un joueur parti
+  assert.deepEqual(world.state.logs, [], "aucune erreur clientOption");
+  assert.equal(world.speed("p1"), 0, "plus jamais touché après son départ");
+});
+
 test("the hero crosses alone, earns the bonus, then the pack runs", () => {
   const world = readyWorld(["p1", "p2", "p3"]);
   world.setRandom(0.1); // chasseur p1 ; survivants p2, p3 ; tiré : p2
@@ -916,6 +927,36 @@ test("walk-through walls: granted to runners, never for hunters", () => {
   assert.match(world.chat(), /The hunt begins/);
   assert.equal(world.walkThroughType("p1", 37), 1, "redevenu survivant");
   assert.equal(world.walkThroughType("p1", 90), 1);
+});
+
+test("the walk-through zone follows the Invisible Solid walls", () => {
+  const world = readyWorld(["p1", "p2"]);
+  /* Le propriétaire prolonge les deux murs : x 95..104 (blocs posés
+   * avant le premier tick — le code doit le découvrir tout seul). */
+  for (let x = 95; x <= 104; x++) {
+    for (let y = 33; y <= 38; y++) {
+      world.setBlock(x, y, 37, "Invisible Solid");
+      world.setBlock(x, y, 90, "Invisible Solid");
+    }
+  }
+  world.tick(THROUGH_INTERMISSION); // détection au premier tick, puis départ
+
+  /* Les rects traversables ont suivi : bornes 65..105. */
+  const south = world
+    .walkThroughCalls("p1")
+    .find((entry) => entry.type === 1 && entry.pos1[2] === 37);
+  assert.deepEqual(south.pos1, [65, 33, 37], "coin sud-ouest inchangé");
+  assert.deepEqual(south.pos2, [105, 39, 38], "mur prolongé à droite");
+  const north = world
+    .walkThroughCalls("p1")
+    .find((entry) => entry.type === 1 && entry.pos1[2] === 90);
+  assert.deepEqual(north.pos1, [65, 33, 90]);
+  assert.deepEqual(north.pos2, [105, 39, 91]);
+
+  /* Les lignes suivent : départ centré sur la nouvelle largeur. */
+  assert.equal(world.player("p1").pos[0], 85.5, "centré sur 66.5..104.5");
+  assert.equal(world.arrow("p1").position[0], 85, "flèche recentrée");
+  assert.deepEqual(world.state.logs, [], "détection sans erreur");
 });
 
 test("if the hunter leaves mid-match, a runner takes over", () => {

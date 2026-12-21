@@ -114,7 +114,15 @@ posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
    survivants, jamais pour les chasseurs. Accordé au départ de la partie,
    retiré à la conversion (`caught`), à la promotion (`promoted`) et à la
    fin (`end`). Les deux rects (`wallRects`) vivent dans `src/config.js`.
-2. **Attaque** — un toucher, qu'il vienne de la distance **ou d'un coup
+2. **Détection de la largeur** — ces bornes sont une **grille de
+   départ** : à chaque tick, `walls.resolveArena` prolonge les rects le
+   long des blocs « Invisible Solid » réellement posés (`getBlock`),
+   dans les quatre directions (garde-fous de nombre de blocs), et les
+   lignes de téléport comme les flèches suivent la largeur détectée —
+   les insets réglés à la main sont conservés. Aucun bloc trouvé →
+   l'arène de config est renvoyée inchangée. La détection est reprise
+   après chaque fin de partie (`walls.invalidate`).
+3. **Attaque** — un toucher, qu'il vienne de la distance **ou d'un coup
    porté**, n'a lieu que si **ni le chasseur ni le survivant n'a passé la
    ligne cible** (le plan du mur visé) :
    - côté de la ligne cible (terrain + zone de départ) : attaque libre —
@@ -245,7 +253,10 @@ moteur (voir aussi README) :
    vitesse de déplacement de tout le monde
    (`setClientOption(id, "speedMultiplier", 0)`, remise à `1` à la
    libération) : aucun téléport, les positions ne sont jamais
-   réappliquées. En parallèle, le moteur sort de `stepRunning` tant que
+   réappliquées. Un joueur qui **quitte pendant le gel** est ignoré
+   (`playerIsInGame` vérifié avant chaque `setClientOption`) : aucun
+   réglage sur un joueur parti, donc aucune erreur journalisée. En
+   parallèle, le moteur sort de `stepRunning` tant que
    le choix n'est pas résolu — ni toucher ni traversée n'est possible.
 2. **Tirage** — un survivant au hasard reçoit `choicePrompt` : la
    catégorie `hv.choice` est configurée **pour lui seul**
@@ -320,8 +331,11 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
 ## 11. Ce qui n'a pas été vérifié en jeu
 
 - Les rects traversables (`wallRects`) et les plans d'attaque reposent sur
-  les coordonnées fournies (murs `z = 37` et `z = 90`) : si le décor
-  change, seul `src/config.js` doit bouger. Le comportement exact de
+  les coordonnées fournies (murs `z = 37` et `z = 90`) : la **largeur**
+  suit automatiquement les blocs « Invisible Solid » posés (détection via
+  `getBlock`), mais `src/config.js` reste la source des bornes de départ,
+  des lignes et du z — si le décor change de fond en comble, c'est toujours
+  là qu'on ajuste. Le comportement exact de
   `setWalkThroughRect` (voxels partiellement couverts) reste à confirmer
   en jeu avec les blocs réellement posés.
 - La physique (course, portée réelle d'un toucher, passages à travers les
