@@ -55,6 +55,8 @@ export function createWorld() {
     playerDb: new Map(),
     /* Salves de particules émises. */
     particles: [],
+    /* Impulsions d'esquive : [playerId, x, y, z]. */
+    impulses: [],
     /* Appels setWalkThroughRect : { playerId, pos1, pos2, type }. */
     walkThrough: [],
     /* Journal de l'inventaire artificiel (giveItem / removeItemName). */
@@ -181,6 +183,9 @@ export function createWorld() {
     playParticleEffect(options) {
       state.particles.push(JSON.parse(JSON.stringify(options)));
     },
+    applyImpulse(id, x, y, z) {
+      state.impulses.push([id, x, y, z]);
+    },
 
     /* --- murs traversables --- */
     setWalkThroughRect(playerId, pos1, pos2, type) {
@@ -272,6 +277,10 @@ export function createWorld() {
     movePlayer(id, pos) {
       const found = state.players.get(id);
       if (found) found.pos = pos.slice();
+    },
+    /** Clic dans le monde (`onPlayerClick`) sur le bloc (x, y, z). */
+    click(id, x, y, z) {
+      sandbox.onPlayerClick(id, false, x, y, z, "Stone", null);
     },
     player(id) {
       return state.players.get(id) || null;
@@ -369,6 +378,10 @@ export function createWorld() {
     /** Salves de particules émises (copies). */
     particleBursts() {
       return state.particles.slice();
+    },
+    /** Impulsions d'esquive émises (copies). */
+    impulses() {
+      return state.impulses.slice();
     },
     /** Clic sur une tuile du shop. */
     buy(playerId, categoryKey, itemKey) {

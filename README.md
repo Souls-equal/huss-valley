@@ -41,6 +41,10 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   s'il est pris) ou **Chicken** (tout le monde court en même temps).
   Sans réponse en **10 s** : Chicken. Les images du shop sont des noms
   **vérifiés** dans la doc Bloxd (`block-names` / `item-names`).
+- **Esquive des survivants** : un clic dans le monde déclenche un
+  **dash** horizontal vers le point cliqué (impulsion, le y ne change
+  pas), avec un train de **particules derrière**. **10 s de recharge** ;
+  les chasseurs et les joueurs gelés (attente du choix) ne dashent pas.
 - **Score persistant** : +5 par attrapage, puis points de classement en fin
   de partie (traversées puis attrapages) : 50 / 30 / 20 puis 10. Sauvegardé
   par joueur (PlayerDb) — il survit aux rechargements.
@@ -120,7 +124,7 @@ npm run watch   # reconstruction automatique
 - `src/core/` est pur (aucun appel à `api`) : c'est ce qui le rend testable.
 - Textes visibles en jeu en **anglais** ; commentaires, commits et docs en
   **français**. Zéro emoji.
-- Bundle limité à **512 000 caractères** (actuellement ~43 k).
+- Bundle limité à **512 000 caractères** (actuellement ~44 k).
 
 ## Règles détaillées
 
@@ -152,6 +156,12 @@ npm run watch   # reconstruction automatique
   seul le hero est compté aux traversées et seul il peut être attrapé.
   Sans réponse en **10 s** : Chicken. Si le hero échoue, il devient
   chasseur et **les autres terminent la manche normalement**.
+- **Esquive** : clic → **dash vers le point cliqué** (impulsion
+  horizontale `applyImpulse`, `yImpulse = 0` — le y ne change pas),
+  particules vertes derrière le départ. Recharge de **10 s** par joueur
+  (`RULES.dashCooldownMs`) ; un clic sous les pieds ne dépense pas la
+  recharge. Seuls les **survivants non gelés** dashent — le hero peut
+  pendant sa tentative, les chasseurs jamais.
 - **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;
   seul un survivant reçoit les deux `setWalkThroughRect` (accordés au
   départ, retirés à la conversion, à la promotion et à la fin de partie).

@@ -14,7 +14,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ARENA, SKINS, SPAWN_POS } from "../src/config.js";
+import { ARENA, RULES, SKINS, SPAWN_POS } from "../src/config.js";
 import { createWorld, flatten } from "./support/harness.js";
 
 const EMOJI = /\p{Extended_Pictographic}/u;
@@ -791,6 +791,72 @@ test("no answer: the pack runs together after the timeout", () => {
   world.movePlayer("p1", [70, 33, 64]);
   world.tick(1);
   assert.deepEqual(world.player("p1").pos, [70, 33, 64], "libéré après le timeout");
+});
+
+/* ------------------------------------------------------------------ *
+ * Esquive des survivants (clic -> impulse)
+ * ------------------------------------------------------------------ */
+
+test("a runner dashes toward the click, horizontally, with particles", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(THROUGH_INTERMISSION); // partie lancée (chicken auto)
+  const pos = world.player("p1").pos.slice();
+  world.click("p1", pos[0] + 3, pos[1], pos[2] - 10); // clic nord-est
+
+  const impulses = world.impulses();
+  assert.equal(impulses.length, 1, "une seule impulsion");
+  const [id, ix, iy, iz] = impulses[0];
+  assert.equal(id, "p1");
+  assert.equal(iy, 0, "le y ne change pas");
+  assert.ok(ix > 0 && iz < 0, "pousse vers le clic (nord-est)");
+  assert.ok(
+    Math.abs(Math.hypot(ix, iz) - RULES.dashImpulse) < 1e-9,
+    "magnitude = RULES.dashImpulse",
+  );
+
+  /* Train de particules derrière le point de départ (opposé au dash). */
+  const bursts = world.particleBursts();
+  const trail = bursts[bursts.length - 1];
+  assert.ok(trail, "un train de particules");
+  assert.equal(trail.texture, "pixel_puff_6");
+  assert.ok(trail.pos1[2] > pos[2], "pos1 au sud (derrière)");
+  assert.ok(trail.pos1[0] < pos[0], "pos1 à l'ouest (derrière)");
+});
+
+test("the dash recharges after 10 seconds", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(THROUGH_INTERMISSION);
+  const pos = world.player("p1").pos.slice();
+  const target = [pos[0], pos[1], pos[2] - 10];
+
+  world.click("p1", target[0], target[1], target[2]);
+  assert.equal(world.impulses().length, 1, "premier dash");
+
+  world.click("p1", target[0], target[1], target[2]);
+  assert.equal(world.impulses().length, 1, "immédiatement après : rien");
+
+  world.tick(199); // 9,95 s
+  world.click("p1", target[0], target[1], target[2]);
+  assert.equal(world.impulses().length, 1, "toujours en recharge");
+
+  world.tick(1); // 10 s pile
+  world.click("p1", target[0], target[1], target[2]);
+  assert.equal(world.impulses().length, 2, "rechargé");
+});
+
+test("hunters and frozen runners cannot dash", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(300); // départ + gel du choix
+  world.click("p1", 80, 33, 60);
+  world.click("p2", 80, 33, 60);
+  assert.equal(world.impulses().length, 0, "gel : personne ne dash");
+
+  world.tick(THROUGH_CHOICE); // réponse auto Chicken -> manche en cours
+  world.click("p2", 80, 33, 60); // p2 = chasseur
+  assert.equal(world.impulses().length, 0, "le chasseur ne dash pas");
+
+  world.click("p1", 80, 33, 60); // p1 = survivant libre
+  assert.equal(world.impulses().length, 1, "le survivant dash");
 });
 
 /* ------------------------------------------------------------------ *
