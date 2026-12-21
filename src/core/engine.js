@@ -256,6 +256,18 @@ function endMatch(game, winner, reason, now, events, players) {
  * Étape principale
  * ------------------------------------------------------------------ */
 
+/** Re-place les chasseurs sur leur ligne : anti-camp quand le pack est
+ * délivré à la fin d'une tentative hero (passage, timeout, capture). */
+function repositionHunters(game, players, arena) {
+  const hunterIds = players.filter((id) => game.roles[id] === "hunter");
+  const spots = spreadOnLine(arena.lines.hunters, hunterIds.length, arena.spreadSpacing);
+  const reposition = {};
+  hunterIds.forEach((id, i) => {
+    reposition[id] = spots[i];
+  });
+  return reposition;
+}
+
 /**
  * Avance la partie d'un tick.
  *
@@ -371,10 +383,20 @@ function stepRunning(game, ctx, events) {
         players.indexOf(choice.heroId) === -1 || game.roles[choice.heroId] !== "runner";
       if (heroGone) {
         game.choice = null;
-        events.push({ type: "heroEnd", id: choice.heroId, reason: "gone" });
+        events.push({
+          type: "heroEnd",
+          id: choice.heroId,
+          reason: "gone",
+          huntersReposition: repositionHunters(game, players, arena),
+        });
       } else if (now >= choice.endsAt) {
         game.choice = null;
-        events.push({ type: "heroEnd", id: choice.heroId, reason: "timeout" });
+        events.push({
+          type: "heroEnd",
+          id: choice.heroId,
+          reason: "timeout",
+          huntersReposition: repositionHunters(game, players, arena),
+        });
       }
     }
   }
@@ -448,6 +470,12 @@ function stepRunning(game, ctx, events) {
   if (heroId && caught.length > 0) {
     game.choice = null;
     heroId = null;
+    /* Pack délivré : les chasseurs (converti compris) quittent ceux qui
+     * attendaient — anti-camp, comme après un passage ou un délai. */
+    const reposition = repositionHunters(game, players, arena);
+    for (let i = events.length - caught.length; i < events.length; i += 1) {
+      events[i].huntersReposition = reposition;
+    }
   }
 
   /* Le dernier survivant touché dans ce tick : tous capturés -> fin. */
@@ -480,7 +508,11 @@ function stepRunning(game, ctx, events) {
   /* Le hero a franchi la ligne : bonus direct (couche api) et les
    * autres survivants sont libérés pour terminer la manche. */
   if (heroCrossed) {
-    events.push({ type: "heroCross", id: heroId });
+    events.push({
+      type: "heroCross",
+      id: heroId,
+      huntersReposition: repositionHunters(game, players, arena),
+    });
     game.choice = null;
     heroId = null;
   }

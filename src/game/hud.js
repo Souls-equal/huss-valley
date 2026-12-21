@@ -124,6 +124,30 @@ export function clearRightInfo(playerId) {
   setRightInfo(playerId, "");
 }
 
+/* ------------------------------------------------------------------ *
+ * Texte centré en haut (`middleTextTop`)
+ * ------------------------------------------------------------------ */
+
+/** Affiche un texte stylé en haut de l'écran du joueur. */
+export function setMiddleText(playerId, parts) {
+  try {
+    if (typeof api.setClientOption === "function") {
+      api.setClientOption(playerId, "middleTextTop", parts);
+      return;
+    }
+    if (typeof api.setClientOptions === "function") {
+      api.setClientOptions(playerId, { middleTextTop: parts });
+    }
+  } catch (error) {
+    reportError("middleText", error);
+  }
+}
+
+/** Efface le texte du haut (valeur par défaut : vide). */
+export function clearMiddleText(playerId) {
+  setMiddleText(playerId, "");
+}
+
 /**
  * Met à jour le panneau de tous les joueurs, au plus une fois par seconde.
  * En intermission, le panneau est rendu une seule fois puis vidé.
@@ -137,18 +161,23 @@ export function updateHud(game, players, now) {
       if (role === "hunter") {
         setRightInfo(id, [
           bold("HUNTER", COLOURS.hunter, { fontSize: "18px" }),
+          "\n",
           text("Catch every runner", COLOURS.soft, { fontSize: "14px" }),
+          "\n",
           text("No time limit", COLOURS.muted, { fontSize: "13px" }),
         ]);
       } else if (role === "runner") {
         setRightInfo(id, [
           bold("RUNNER", COLOURS.runner, { fontSize: "18px" }),
+          "\n",
           text("Crossing " + (game.leg + 1), COLOURS.soft, { fontSize: "14px" }),
+          "\n",
           text("Don't get caught", COLOURS.muted, { fontSize: "13px" }),
         ]);
       } else {
         setRightInfo(id, [
           bold("WAITING", COLOURS.muted, { fontSize: "18px" }),
+          "\n",
           text("Match in progress", COLOURS.soft, { fontSize: "14px" }),
         ]);
       }

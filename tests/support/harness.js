@@ -386,6 +386,14 @@ export function createWorld() {
       }
       return value;
     },
+    /** Texte middleTextTop d'un joueur (dernier en date, null = jamais mis). */
+    middleText(playerId) {
+      let value = null;
+      for (const [id, option, v] of state.clientOptions) {
+        if (id === playerId && option === "middleTextTop") value = v;
+      }
+      return value;
+    },
     /** Flèche active d'un joueur (dernier en date, null = aucune). */
     arrow(playerId) {
       let found = null;

@@ -93,6 +93,7 @@ test("match start: countdown, teleports, roles and HUD", () => {
   assert.equal(world.nametag("p2").subtitle[0].str, "HUNTER");
   assert.match(flatten(world.hud("p1")), /RUNNER/);
   assert.match(flatten(world.hud("p1")), /Crossing 1/);
+  assert.ok(flatten(world.hud("p1")).includes("\n"), "panneau sur plusieurs lignes");
 
   /* Le survivant voit la flèche vers l'autre côté (le mur sud). */
   const arrow = world.arrow("p1");
@@ -724,6 +725,11 @@ test("the hero crosses alone, earns the bonus, then the pack runs", () => {
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.chat(), /P2 crosses as a HERO - alone, for the bonus!/);
   assert.equal(world.nametag("p1").subtitle[0].str, "HUNTER");
+  assert.match(
+    flatten(world.middleText("p2")),
+    /You chose HERO/,
+    "résultat affiché au hero",
+  );
 
   /* Tentative hero : le hero et le chasseur courent (vitesse 1),
    * celui qui attend est à l'arrêt (vitesse 0, sans téléport). */
@@ -736,12 +742,14 @@ test("the hero crosses alone, earns the bonus, then the pack runs", () => {
   assert.equal(world.speed("p3"), 0, "toujours à l'arrêt");
   assert.deepEqual(world.player("p1").pos, [70, 33, 70], "le chasseur peut courir");
 
-  /* Le hero franchit la ligne : +25 directs, libération du pack. */
+  /* Le hero franchit la ligne : +25 directs, libération du pack — et
+   * le chasseur, qui campait sur l'attendant, repart au milieu. */
   world.movePlayer("p2", [79.5, 33, 36]);
   world.tick(1);
   assert.match(world.chat(), /P2 crossed as a HERO! \+25 Score\./);
   assert.equal(world.currency("p2"), 25);
   assert.equal(world.speed("p3"), 1, "vitesse remise après le hero");
+  assert.deepEqual(world.player("p1").pos, [80, 33, 64], "chasseur retp au milieu");
 
   world.movePlayer("p3", [70, 33, 50]);
   world.tick(1);
@@ -763,19 +771,46 @@ test("a caught hero becomes a hunter and the others keep crossing", () => {
   /* Tentative en cours : l'autre survivant est à l'arrêt. */
   assert.equal(world.speed("p3"), 0, "l'attendant à l'arrêt");
 
-  /* Le chasseur attrape le hero. */
-  world.movePlayer("p2", [80, 33, 65]);
+  /* Le chasseur vient camper sur l'attendant, hero à côté. */
+  world.movePlayer("p1", [70, 33, 64]);
+  world.movePlayer("p3", [71, 33, 64]);
+  world.tick(1);
+
+  /* Le chasseur attrape le hero (près de lui). */
+  world.movePlayer("p2", [70, 33, 66]);
   world.tick(2);
   assert.match(world.chat(), /P2 was caught and is now a Hunter/);
   assert.doesNotMatch(world.chat(), /The Hunters win/, "p3 court encore");
   assert.equal(world.nametag("p3").subtitle[0].str, "RUNNER");
   assert.equal(world.speed("p3"), 1, "vitesse remise après la conversion");
+  /* Libération : le campeur et le converti sont sur la ligne du milieu. */
+  assert.deepEqual(world.player("p1").pos, [79, 33, 64], "campeur retp au milieu");
+  assert.deepEqual(world.player("p2").pos, [81, 33, 64], "converti sur la ligne");
 
   /* Les autres sont libérés et terminent la manche normalement. */
   world.movePlayer("p3", [80.5, 33, 36]);
   world.tick(1);
   assert.match(world.chat(), /Crossing 1 complete/);
   assert.equal(world.nametag("p2").subtitle[0].str, "HUNTER");
+});
+
+test("a hunter camping the pack is sent back to the middle when the attempt times out", () => {
+  const world = readyWorld(["p1", "p2", "p3"]);
+  world.setRandom(0.1); // p1 chasseur ; p2 = hero ; p3 attend
+  world.setAutoChoice("hero");
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.chat(), /P2 crosses as a HERO/);
+
+  /* Le chasseur vient camper sur l'attendant. */
+  world.movePlayer("p3", [70, 33, 64]);
+  world.movePlayer("p1", [70, 33, 65]);
+  world.tick(1);
+
+  /* Délai hero dépassé (60 s) : libération + renvoi au milieu. */
+  world.tick(1_201);
+  assert.match(world.chat(), /took too long - everyone runs!/);
+  assert.deepEqual(world.player("p1").pos, [80, 33, 64], "campeur retp au milieu");
+  assert.equal(world.speed("p3"), 1, "pack libéré");
 });
 
 test("no answer: the pack runs together after the timeout", () => {
@@ -787,6 +822,11 @@ test("no answer: the pack runs together after the timeout", () => {
   assert.ok(world.shopItem("p1", "hv.choice", "choice.hero"), "tuile Hero ouverte");
   assert.ok(world.shopItem("p1", "hv.choice", "choice.chicken"), "tuile Chicken ouverte");
   assert.equal(world.openedShop("p1").forceCategoryKey, "hv.choice");
+  assert.match(
+    flatten(world.middleText("p1")),
+    /Choose: Hero or Chicken!/,
+    "invitation en haut de l'écran",
+  );
 
   /* Sans réponse, la vitesse reste à 0 pendant les 10 s. */
   assert.equal(world.speed("p1"), 0, "à l'arrêt dès le gel");
@@ -798,6 +838,7 @@ test("no answer: the pack runs together after the timeout", () => {
   assert.match(world.chat(), /No choice - Chicken! Everyone runs together\./);
   assert.equal(world.shopItem("p1", "hv.choice", "choice.hero"), null);
   assert.equal(world.speed("p1"), 1, "vitesse remise après le timeout");
+  assert.equal(world.middleText("p1"), "", "invitation effacée sans clic");
 
   world.movePlayer("p1", [70, 33, 64]);
   world.tick(1);
@@ -926,6 +967,7 @@ test("walk-through walls: both walls open to every player in the match", () => {
   /* Fin de partie : tout se referme, y compris pour le chasseur. */
   assert.equal(world.walkThroughType("p2", 37), 2, "refermé en fin de partie");
   assert.equal(world.walkThroughType("p2", 90), 2);
+  assert.equal(world.middleText("p1"), "", "texte de choix effacé en fin de partie");
 
   /* Partie suivante : p1 redevient survivant, les murs re-traversables. */
   world.tick(THROUGH_INTERMISSION);
