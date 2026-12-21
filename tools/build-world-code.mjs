@@ -33,6 +33,7 @@ const CALLBACKS = [
   "onPlayerLeave",
   "onPlayerBoughtShopItem",
   "onPlayerDamagingOtherPlayer",
+  "onPlayerClick",
   "playerCommand",
 ];
 
@@ -59,6 +60,7 @@ const REQUIRED_CALLS = [
   "configureShopCategoryForPlayer",
   "openShop",
   "deleteShopItem",
+  "applyImpulse",
 ];
 
 function validate(code) {

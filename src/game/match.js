@@ -63,6 +63,73 @@ export function onDamage(attackingPlayer, damagedPlayer) {
   return 1;
 }
 
+/* ------------------------------------------------------------------ *
+ * Esquive des survivants (`onPlayerClick`)
+ * ------------------------------------------------------------------ */
+
+/* Clic dans le monde : un survivant non gelé s'élance vers le point
+ * cliqué — impulsion horizontale vers le clic (`yImpulse = 0`, le y ne
+ * change pas), train de particules derrière lui, puis
+ * `RULES.dashCooldownMs` de recharge. Les chasseurs ne dashent pas, et
+ * un joueur gelé (attente du choix, survivant qui attend son hero)
+ * non plus. */
+export function onPlayerClick(playerId, x, z) {
+  const state = ensureGame();
+  if (state.phase !== "running") return;
+  if (state.roles[playerId] !== "runner") return;
+  if (frozen.has(playerId)) return;
+  const now = getNow();
+  if (now < (state.dashAt[playerId] || 0)) return;
+  const pos = getPos(playerId);
+  if (!pos) return;
+  const dx = x - pos[0];
+  const dz = z - pos[2];
+  const len = Math.hypot(dx, dz);
+  /* Clic sous les pieds : rien à suivre — et la recharge n'est pas
+   * dépensée. */
+  if (len < 0.1) return;
+  const nx = dx / len;
+  const nz = dz / len;
+  if (hasApi("applyImpulse")) {
+    try {
+      api.applyImpulse(playerId, nx * RULES.dashImpulse, 0, nz * RULES.dashImpulse);
+    } catch (error) {
+      reportError("applyImpulse", error);
+    }
+  }
+  dashTrail(pos, nx, nz);
+  state.dashAt[playerId] = now + RULES.dashCooldownMs;
+}
+
+/* Bande de particules émise derrière le point de départ du dash. */
+function dashTrail(pos, nx, nz) {
+  if (!hasApi("playParticleEffect")) return;
+  try {
+    api.playParticleEffect({
+      dir1: [-1, -1, -1],
+      dir2: [1, 1, 1],
+      /* De derrière le joueur (opposé au dash) jusqu'à lui. */
+      pos1: [pos[0] - nx * 1.8, pos[1], pos[2] - nz * 1.8],
+      pos2: [pos[0] + nx * 0.4, pos[1] + 1.4, pos[2] + nz * 0.4],
+      texture: "pixel_puff_6",
+      minLifeTime: 0.25,
+      maxLifeTime: 0.6,
+      minEmitPower: 1,
+      maxEmitPower: 2,
+      minSize: 0.2,
+      maxSize: 0.4,
+      manualEmitCount: 16,
+      gravity: [0, -4, 0],
+      colorGradients: [
+        { timeFraction: 0, minColor: [85, 255, 136, 1], maxColor: [255, 255, 255, 1] },
+      ],
+      blendMode: 1,
+    });
+  } catch (error) {
+    reportError("dashTrail", error);
+  }
+}
+
 /** Instantané du monde pour le moteur : joueurs + positions. */
 function snapshot(players) {
   const positions = {};

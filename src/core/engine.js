@@ -118,6 +118,9 @@ export function createGame(now) {
     /* Réponse posée par le shop (`match.onChoiceBought`), consommée au
      * tick suivant : "hero" | "chicken" | null. */
     choiceAnswer: null,
+    /* Esquive des survivants (`match.onPlayerClick`) : horodatage de
+     * fin de recharge par joueur (id -> timestamp). */
+    dashAt: {},
   };
 }
 

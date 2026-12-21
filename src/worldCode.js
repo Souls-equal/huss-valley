@@ -10,7 +10,7 @@
  */
 
 import { SHOP } from "./config.js";
-import { onChoiceBought, onCommand, onDamage, onPlayerJoin as handlePlayerJoin, onPlayerLeave as handlePlayerLeave, onTick } from "./game/match.js";
+import { onChoiceBought, onCommand, onDamage, onPlayerClick as handleClick, onPlayerJoin as handlePlayerJoin, onPlayerLeave as handlePlayerLeave, onTick } from "./game/match.js";
 import * as shop from "./game/shop.js";
 import { hasApi, reportError } from "./utils/safe.js";
 
@@ -59,6 +59,15 @@ onPlayerBoughtShopItem = (playerId, categoryKey, itemKey) => {
     shop.onBought(playerId, categoryKey, itemKey);
   } catch (error) {
     reportError("onPlayerBoughtShopItem", error);
+  }
+};
+
+/* Clic dans le monde : esquive des survivants (dash vers le clic). */
+onPlayerClick = (playerId, wasAltClick, x, y, z) => {
+  try {
+    handleClick(playerId, x, z);
+  } catch (error) {
+    reportError("onPlayerClick", error);
   }
 };
 

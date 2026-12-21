@@ -137,6 +137,13 @@ export const RULES = {
   /* Tentative « hero » sans traversée ni attrapage (afk, bloqué) :
    * au-delà, les autres survivants sont libérés et continuent. */
   heroAttemptMs: 60_000,
+
+  /* Esquive des survivants : un clic dans le monde donne une
+   * impulsion horizontale vers le clic (le y ne change pas), avec des
+   * particules derrière. Recharge de 10 s par joueur. */
+  dashCooldownMs: 10_000,
+  /* Magnitude de l'impulsion (vitesse horizontale ajoutée). */
+  dashImpulse: 1.2,
 };
 
 /** Cadence de Bloxd : 20 ticks par seconde (utilisé pour l'affichage HUD). */

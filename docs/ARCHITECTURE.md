@@ -1,7 +1,7 @@
 # Architecture — la boucle de partie
 
-**Statut : livré.** 8 modules de jeu, 1 module pur, 61 tests verts, bundle
-de ~43 k caractères sur les 512 k autorisés.
+**Statut : livré.** 8 modules de jeu, 1 module pur, 64 tests verts, bundle
+de ~44 k caractères sur les 512 k autorisés.
 
 Ce document décrit ce qui existe, pas ce qui est prévu : toute divergence
 entre ce texte et le code est un défaut du texte.
@@ -25,8 +25,8 @@ Le code ne construit rien : il **mesure des positions**, **téléporte** et
 ```
 src/config.js        coordonnées, règles, MAPS, SCORE, SKINS, CURRENCY
 src/core/engine.js   le moteur PUR : états, touchers, traversées, classement
-src/game/match.js    la boucle de ticks : coups reçus, choix Hero/Chicken,
-                     votes -> moteur -> effets (gel des joueurs)
+src/game/match.js    la boucle de ticks : coups reçus, esquive, choix
+                     Hero/Chicken, votes -> moteur -> effets (gel)
 src/game/combat.js   arme cosmétique des chasseurs + réglage canAttack
 src/game/hud.js      téléports, messages, nametags (couleur et fond de skin), flèche
 src/game/shop.js     tuiles du shop par joueur (vote des maps, skins, armes)
@@ -38,7 +38,7 @@ src/utils/safe.js    enveloppes défensives, horloge, joueurs en ligne
 src/utils/text.js    mise en forme des messages (morceaux stylés)
 src/worldCode.js     callbacks Bloxd (tick, onPlayerJoin, onPlayerLeave,
                      onPlayerBoughtShopItem, onPlayerDamagingOtherPlayer,
-                     playerCommand)
+                     onPlayerClick, playerCommand)
 ```
 
 `src/core/` n'appelle jamais `api` : il reçoit un instantané
@@ -219,6 +219,17 @@ pour chaque joueur à sa connexion (`setEveryoneSettingForPlayer` avec
 joueurs déjà présents au chargement du code : sans lui, la visée ne se
 pose même pas sur un autre joueur.
 
+**Esquive des survivants** — le callback `onPlayerClick` →
+`match.onPlayerClick` : un **survivant** (jamais un chasseur, jamais un
+joueur gelé en attente du choix) qui clique dans le monde reçoit une
+**impulsion horizontale vers le point cliqué** (`applyImpulse`,
+`yImpulse = 0` — le y ne change pas), magnitude `RULES.dashImpulse`.
+Une bande de particules (`playParticleEffect`, texture `pixel_puff_6`,
+vert) est émise **derrière** le point de départ. Recharge :
+`RULES.dashCooldownMs` (10 s) par joueur, stockée dans `state.dashAt` ;
+un clic sous les pieds (distance nulle) ne dépense pas la recharge.
+Nouveau callback : `onPlayerClick`.
+
 ## 9. Le choix Hero / Chicken entre deux manches
 
 À chaque début de manche — **y compris avant la première** — la boucle
@@ -318,3 +329,6 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
   le comportement normal. Idem pour `openShop(toggle, forceCategoryKey)`
   qui doit forcer la catégorie du shop sur la page de choix pour le
   joueur qui décide.
+- L'esquive (`applyImpulse`) : la magnitude `RULES.dashImpulse` (1.2) et
+  la durée de vie des particules sont des valeurs **estimées** — à
+  ajuster en vrai (course, hauteur du saut, distance utile du dash).
