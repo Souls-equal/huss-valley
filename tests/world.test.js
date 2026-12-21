@@ -682,12 +682,13 @@ test("every leg starts frozen until a runner picks Hero or Chicken", () => {
   world.tick(300); // départ : p2 chasseur (random 0.5), p1 survivant
   assert.match(world.chat(), /The hunt begins/);
 
-  /* Gel : les deux joueurs sont épinglés sur place, même déplacés. */
+  /* Gel : vitesse à 0 pour tout le monde (chasseur compris) — pas de
+   * téléport, les positions ne sont jamais réappliquées. */
+  assert.equal(world.speed("p1"), 0, "survivant à l'arrêt");
+  assert.equal(world.speed("p2"), 0, "chasseur à l'arrêt aussi");
   world.movePlayer("p1", [70, 33, 64]);
-  world.movePlayer("p2", [70, 33, 70]);
   world.tick(2);
-  assert.deepEqual(world.player("p1").pos, RUNNER_NORTH, "survivant figé");
-  assert.deepEqual(world.player("p2").pos, HUNTER_MID, "chasseur figé");
+  assert.equal(world.speed("p1"), 0, "toujours à l'arrêt pendant le gel");
 
   /* 2 s plus tard : le survivant unique reçoit la page du choix. */
   world.tick(THROUGH_CHOICE);
@@ -697,7 +698,9 @@ test("every leg starts frozen until a runner picks Hero or Chicken", () => {
   assert.equal(world.shopItem("p1", "hv.choice", "choice.hero"), null, "tuiles supprimées");
   assert.equal(world.shopItem("p1", "hv.choice", "choice.chicken"), null);
 
-  /* Chicken : libéré, il court où il veut. */
+  /* Chicken : vitesse remise à la normale, il court où il veut. */
+  assert.equal(world.speed("p1"), 1, "remis à la normale après le choix");
+  assert.equal(world.speed("p2"), 1, "chasseur remis aussi");
   world.movePlayer("p1", [70, 33, 64]);
   world.tick(1);
   assert.deepEqual(world.player("p1").pos, [70, 33, 64]);
@@ -711,18 +714,23 @@ test("the hero crosses alone, earns the bonus, then the pack runs", () => {
   assert.match(world.chat(), /P2 crosses as a HERO - alone, for the bonus!/);
   assert.equal(world.nametag("p1").subtitle[0].str, "HUNTER");
 
-  /* Celui qui attend reste figé ; le chasseur, lui, chasse. */
+  /* Tentative hero : le hero et le chasseur courent (vitesse 1),
+   * celui qui attend est à l'arrêt (vitesse 0, sans téléport). */
+  assert.equal(world.speed("p2"), 1, "hero libre");
+  assert.equal(world.speed("p1"), 1, "chasseur libre");
+  assert.equal(world.speed("p3"), 0, "l'attendant à l'arrêt");
   world.movePlayer("p3", [70, 33, 64]);
   world.movePlayer("p1", [70, 33, 70]);
   world.tick(1);
-  assert.deepEqual(world.player("p3").pos, [81.5, 33, 92.5], "l'attendant reste figé");
-  assert.deepEqual(world.player("p1").pos, [70, 33, 70], "le chasseur est libre");
+  assert.equal(world.speed("p3"), 0, "toujours à l'arrêt");
+  assert.deepEqual(world.player("p1").pos, [70, 33, 70], "le chasseur peut courir");
 
   /* Le hero franchit la ligne : +25 directs, libération du pack. */
   world.movePlayer("p2", [79.5, 33, 36]);
   world.tick(1);
   assert.match(world.chat(), /P2 crossed as a HERO! \+25 Score\./);
   assert.equal(world.currency("p2"), 25);
+  assert.equal(world.speed("p3"), 1, "vitesse remise après le hero");
 
   world.movePlayer("p3", [70, 33, 50]);
   world.tick(1);
@@ -741,12 +749,16 @@ test("a caught hero becomes a hunter and the others keep crossing", () => {
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.chat(), /P2 crosses as a HERO/);
 
+  /* Tentative en cours : l'autre survivant est à l'arrêt. */
+  assert.equal(world.speed("p3"), 0, "l'attendant à l'arrêt");
+
   /* Le chasseur attrape le hero. */
   world.movePlayer("p2", [80, 33, 65]);
   world.tick(2);
   assert.match(world.chat(), /P2 was caught and is now a Hunter/);
   assert.doesNotMatch(world.chat(), /The Hunters win/, "p3 court encore");
   assert.equal(world.nametag("p3").subtitle[0].str, "RUNNER");
+  assert.equal(world.speed("p3"), 1, "vitesse remise après la conversion");
 
   /* Les autres sont libérés et terminent la manche normalement. */
   world.movePlayer("p3", [80.5, 33, 36]);
@@ -765,14 +777,16 @@ test("no answer: the pack runs together after the timeout", () => {
   assert.ok(world.shopItem("p1", "hv.choice", "choice.chicken"), "tuile Chicken ouverte");
   assert.equal(world.openedShop("p1").forceCategoryKey, "hv.choice");
 
-  /* Sans réponse, il reste figé pendant les 10 s. */
+  /* Sans réponse, la vitesse reste à 0 pendant les 10 s. */
+  assert.equal(world.speed("p1"), 0, "à l'arrêt dès le gel");
   world.movePlayer("p1", [70, 33, 64]);
   world.tick(2);
-  assert.deepEqual(world.player("p1").pos, RUNNER_NORTH, "figé pendant l'attente");
+  assert.equal(world.speed("p1"), 0, "figé pendant l'attente");
 
   world.tick(200); // 10 s sans clic -> Chicken par défaut
   assert.match(world.chat(), /No choice - Chicken! Everyone runs together\./);
   assert.equal(world.shopItem("p1", "hv.choice", "choice.hero"), null);
+  assert.equal(world.speed("p1"), 1, "vitesse remise après le timeout");
 
   world.movePlayer("p1", [70, 33, 64]);
   world.tick(1);

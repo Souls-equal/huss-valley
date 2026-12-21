@@ -102,9 +102,9 @@ export function onTick() {
   for (const event of events) applyEvent(state, event, players);
 
   /* Immobilisation : gel avant le choix, puis (pendant la tentative
-   * hero) sauf le hero. Les positions épinglées sont réappliquées à
-   * chaque tick — c'est ce qui fige les joueurs en place. */
-  updatePins(state, players);
+   * hero) sauf le hero. Pas de téléport — on coupe la vitesse de
+   * déplacement (speedMultiplier 0) et on la remet à 1 ensuite. */
+  updateFreeze(state, players);
 
   /* Trainées : uniquement pendant les parties (choix du joueur). */
   skins.onTick(now, state.phase, players, positions);
@@ -115,38 +115,41 @@ export function onTick() {
  * Immobilisation des joueurs (gel + tentative hero)
  * ------------------------------------------------------------------ */
 
-/* Positions épinglées (id -> [x, y, z]) et régime courant : "" (libre),
- * "all" (tout le monde figé) ou "hero:<id>" (tout le monde sauf le
- * hero, qui court). Le régime change seulement à frontière de manche. */
-let pinKey = "";
-const pinned = new Map();
+/* Joueurs dont la vitesse est à 0. Le gel ne déplace personne : on
+ * coupe `speedMultiplier` à 0, puis on remet 1 dès que la manche
+ * repart. Pendant la tentative hero, le hero et les chasseurs courent,
+ * les autres survivants restent à l'arrêt. */
+const frozen = new Set();
 
-function updatePins(state, players) {
+function updateFreeze(state, players) {
   const choice = state.choice;
-  let key = "";
+  const want = new Set();
   if (state.phase === "running" && choice) {
-    if (choice.phase === "freeze" || choice.phase === "awaiting") key = "all";
-    else if (choice.phase === "hero") key = "hero:" + choice.heroId;
-  }
-  if (key !== pinKey) {
-    pinKey = key;
-    pinned.clear();
-    if (key) {
-      for (const id of players) {
-        if (key !== "all" && (state.roles[id] !== "runner" || id === choice.heroId)) continue;
-        const pos = getPos(id);
-        if (pos) pinned.set(id, pos.slice());
-      }
-    }
-  } else if (key === "all") {
-    /* Arrivé pendant le gel : il est figé sur place lui aussi. */
+    const hero = choice.phase === "hero" ? choice.heroId : null;
     for (const id of players) {
-      if (pinned.has(id)) continue;
-      const pos = getPos(id);
-      if (pos) pinned.set(id, pos.slice());
+      if (hero && (id === hero || state.roles[id] === "hunter")) continue;
+      want.add(id);
     }
   }
-  for (const [id, pos] of pinned) hud.teleport(id, pos);
+  for (const id of [...frozen]) {
+    if (want.has(id)) continue;
+    setSpeed(id, 1);
+    frozen.delete(id);
+  }
+  for (const id of want) {
+    if (frozen.has(id)) continue;
+    setSpeed(id, 0);
+    frozen.add(id);
+  }
+}
+
+function setSpeed(id, value) {
+  if (!hasApi("setClientOption")) return;
+  try {
+    api.setClientOption(id, "speedMultiplier", value);
+  } catch (error) {
+    reportError("setSpeed", error);
+  }
 }
 
 /* ------------------------------------------------------------------ *

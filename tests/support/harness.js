@@ -430,5 +430,13 @@ export function createWorld() {
       }
       return found;
     },
+    /** Dernière vitesse d'un joueur (speedMultiplier, défaut 1). */
+    speed(playerId) {
+      let value = 1;
+      for (const [id, option, v] of state.clientOptions) {
+        if (id === playerId && option === "speedMultiplier") value = v;
+      }
+      return value;
+    },
   };
 }

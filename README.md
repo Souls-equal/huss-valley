@@ -147,7 +147,8 @@ npm run watch   # reconstruction automatique
   survivant tiré au hasard choisit dans le shop entre **Hero** (traversée
   solitaire, **+25 Score** directs s'il réussit, conversion s'il est pris)
   et **Chicken** (course commune). Pendant la tentative hero, les autres
-  survivants sont **immobilisés** (positions réappliquées à chaque tick) :
+  survivants sont **immobilisés** (vitesse de déplacement à 0, remise à
+  la normale à la libération — sans téléport) :
   seul le hero est compté aux traversées et seul il peut être attrapé.
   Sans réponse en **10 s** : Chicken. Si le hero échoue, il devient
   chasseur et **les autres terminent la manche normalement**.
