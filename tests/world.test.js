@@ -904,18 +904,18 @@ test("hunters and frozen runners cannot dash", () => {
  * Murs traversables et relais du chasseur
  * ------------------------------------------------------------------ */
 
-test("walk-through walls: runners get both, hunters the start wall", () => {
+test("walk-through walls: both walls open to every player in the match", () => {
   const world = readyWorld(["p1", "p2"]);
   world.tick(THROUGH_INTERMISSION); // random 0.5 -> p1 survivant, p2 chasseur
 
-  /* Départ : les deux murs traversables pour le survivant (type 1 =
-   * CAN_WALK_THROUGH). Le chasseur ne reçoit que le mur de la zone de
-   * départ (ligne 90) : il pourra y entrer une fois relâché ; le mur
-   * sud (37) reste solide pour lui. */
+  /* Départ : les deux murs traversables (type 1 = CAN_WALK_THROUGH)
+   * pour le survivant COMME pour le chasseur — ce dernier doit pouvoir
+   * aller décourager ceux qui attendraient, dans quelque zone que ce
+   * soit. */
   assert.equal(world.walkThroughType("p1", 37), 1, "mur sud traversable");
   assert.equal(world.walkThroughType("p1", 90), 1, "mur nord traversable");
-  assert.equal(world.walkThroughType("p2", 37), 2, "mur sud solide pour le chasseur");
-  assert.equal(world.walkThroughType("p2", 90), 1, "zone de départ ouverte au chasseur");
+  assert.equal(world.walkThroughType("p2", 37), 1, "chasseur : mur sud traversable");
+  assert.equal(world.walkThroughType("p2", 90), 1, "chasseur : mur nord traversable");
 
   /* Conversion en cours de partie : les murs redeviennent solides. */
   world.movePlayer("p1", [80, 33, 65]);
@@ -924,7 +924,8 @@ test("walk-through walls: runners get both, hunters the start wall", () => {
   assert.equal(world.walkThroughType("p1", 37), 2, "ex-survivant bloqué");
   assert.equal(world.walkThroughType("p1", 90), 2);
   /* Fin de partie : tout se referme, y compris pour le chasseur. */
-  assert.equal(world.walkThroughType("p2", 90), 2, "refermé en fin de partie");
+  assert.equal(world.walkThroughType("p2", 37), 2, "refermé en fin de partie");
+  assert.equal(world.walkThroughType("p2", 90), 2);
 
   /* Partie suivante : p1 redevient survivant, les murs re-traversables. */
   world.tick(THROUGH_INTERMISSION);
@@ -935,9 +936,10 @@ test("walk-through walls: runners get both, hunters the start wall", () => {
 
 test("the walk-through zone follows the Invisible Solid walls", () => {
   const world = readyWorld(["p1", "p2"]);
-  /* Le propriétaire prolonge les deux murs : x 95..104 (blocs posés
-   * avant le premier tick — le code doit le découvrir tout seul). */
-  for (let x = 95; x <= 104; x++) {
+  /* Le mur complet est posé, prolongement compris : x 65..104 (blocs
+   * avant le premier tick — le code doit découvrir la largeur tout
+   * seul, la borne de config s'arrêtant à 95). */
+  for (let x = 65; x <= 104; x++) {
     for (let y = 33; y <= 38; y++) {
       world.setBlock(x, y, 37, "Invisible Solid");
       world.setBlock(x, y, 90, "Invisible Solid");
@@ -984,9 +986,38 @@ test("if the hunter leaves mid-match, a runner takes over", () => {
   assert.ok(promoted, "un survivant a pris le relais");
   assert.equal(world.nametag(runner).subtitle[0].str, "RUNNER");
 
-  /* Le relais perd le mur sud, mais gagne la zone de départ (nord) ;
-   * le survivant garde les deux murs. */
-  assert.equal(world.walkThroughType(promoted, 37), 2, "relais : mur sud solide");
-  assert.equal(world.walkThroughType(promoted, 90), 1, "relais : zone de départ ouverte");
+  /* Le relais chasse aussi : les deux murs lui sont traversables,
+   * comme au survivant. */
+  assert.equal(world.walkThroughType(promoted, 37), 1, "relais : mur sud traversable");
+  assert.equal(world.walkThroughType(promoted, 90), 1, "relais : mur nord traversable");
   assert.equal(world.walkThroughType(runner, 37), 1, "survivant : mur traversable");
+});
+
+test("a regular block inside the wall never becomes walk-through", () => {
+  const world = readyWorld(["p1", "p2"]);
+  /* Mur complet des deux côtés, avec un bloc régulier planté dedans :
+   * le traverser laisserait sortir du terrain. */
+  for (let x = 65; x <= 104; x++) {
+    for (let y = 33; y <= 38; y++) {
+      world.setBlock(x, y, 37, "Invisible Solid");
+      world.setBlock(x, y, 90, "Invisible Solid");
+    }
+  }
+  world.setBlock(100, 34, 37, "Stone");
+  world.tick(THROUGH_INTERMISSION);
+
+  const covers = (entry, x, y, z) =>
+    entry.pos1[0] <= x && x < entry.pos2[0] &&
+    entry.pos1[1] <= y && y < entry.pos2[1] &&
+    entry.pos1[2] <= z && z < entry.pos2[2];
+  const grants = world.walkThroughCalls("p1").filter((entry) => entry.type === 1);
+  assert.ok(
+    !grants.some((entry) => covers(entry, 100, 34, 37)),
+    "le bloc régulier n'est couvert par aucun rect",
+  );
+  assert.ok(
+    grants.some((entry) => covers(entry, 99, 34, 37)),
+    "le Invisible Solid voisin reste traversable",
+  );
+  assert.deepEqual(world.state.logs, [], "détection sans erreur");
 });

@@ -70,15 +70,16 @@ parler. Le monde doit fournir :
 | Milieu des chasseurs | z = `64`, x de `66.5` à `93.5`, y `33` |
 
 **Les deux murs sont en blocs « Invisible Solid »** : ils bloquent tout le
-monde. Le code donne aux **seuls survivants** un `setWalkThroughRect` sur
-chaque mur (deux appels par joueur). Le **chasseur**, lui, ne reçoit que
-le mur de la zone de départ : une fois relâché du gel, il peut y entrer
-pour décourager les survivants qui y attendraient — le mur sud reste
-solide pour lui. Les bornes des
+monde. Le code donne un `setWalkThroughRect` sur chaque mur (deux appels
+par joueur) à **chaque joueur de la partie**, survivant comme chasseur —
+le chasseur doit pouvoir aller décourager ceux qui attendraient, zone de
+départ comme zone d'arrivée. Les bornes des
 deux rects vivent dans `src/config.js` (`wallRects`) : elles servent de
 grille de départ, et le code **détecte tout seul** les blocs « Invisible
 Solid » posés (`getBlock`) pour prolonger la zone — si le décor s'étend,
 la largeur (lignes de traversée et flèches comprises) suit automatiquement.
+**Seuls les blocs « Invisible Solid » sont couverts** : un bloc régulier
+pris dedans scinde le rect et reste solide — pas de sortie du terrain.
 Rien de posé → bornes de config telles quelles.
 
 ## Installer dans Bloxd

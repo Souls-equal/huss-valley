@@ -416,9 +416,10 @@ function applyStart(state, event) {
     hud.tell(id, [text("You are a ", COLOURS.soft), bold("HUNTER", COLOURS.hunter), text(" - catch every runner!", COLOURS.soft)]);
     tag(id, "hunter");
     hud.clearArrow(id);
-    /* Zone de départ ouverte au chasseur (il ne peut s'en servir qu'une
-     * fois relâché du gel) ; l'autre mur reste solide pour lui. */
-    walls.grantHunter(id, state.arena);
+    /* Les deux murs sont traversables pour un chasseur aussi : il peut
+     * aller décourager ceux qui attendraient, dans quelque zone que ce
+     * soit (il ne peut s'en servir qu'une fois relâché du gel). */
+    walls.grant(id, state.arena);
     /* Son arme cosmétique (ou l'épée de bois par défaut). */
     combat.armHunter(id);
   }
@@ -450,9 +451,9 @@ function applyCaught(state, event) {
   ]);
   tag(event.runnerId, "hunter");
   hud.clearArrow(event.runnerId);
-  /* Converti : il chasse aussi dans la zone de départ (mur nord ouvert,
-   * mur sud solide pour lui). */
-  walls.grantHunter(event.runnerId, state.arena);
+  /* Converti : les deux murs lui redeviennent traversables — il peut
+   * aller partout chasser, zone de départ comme zone d'arrivée. */
+  walls.grant(event.runnerId, state.arena);
   /* Il chasse dans la foulée : il reçoit son arme. */
   combat.armHunter(event.runnerId);
 
@@ -500,7 +501,7 @@ function applyPromoted(state, event) {
   ]);
   tag(event.id, "hunter");
   hud.clearArrow(event.id);
-  walls.grantHunter(event.id, state.arena);
+  walls.grant(event.id, state.arena);
   combat.armHunter(event.id);
 }
 

@@ -40,11 +40,12 @@ const VALLEY_ARENA = {
   lineB: 37,
 
   /* Blocs "Invisible Solid" posés sur les deux murs par le propriétaire :
-   * ils bloquent TOUT le monde. Chaque entrée est un rect accordé aux
-   * SEULS survivants via `setWalkThroughRect` (deux appels, voir
-   * src/game/walls.js) — le chasseur ne reçoit que le mur de la zone de
-   * départ (ligne lineA, `walls.grantHunter`) pour aller déloger ceux
-   * qui y attendent ; l'autre mur reste solide pour lui.
+   * ils bloquent TOUT le monde. Chaque entrée est un rect accordé à
+   * CHAQUE joueur de la partie (survivant ou chasseur) via
+   * `setWalkThroughRect` (deux appels, voir src/game/walls.js) — le
+   * chasseur doit pouvoir aller décourager l'attente, dans les deux
+   * sens. Seuls les blocs "Invisible Solid" seront couverts (les blocs
+   * réguliers restent solides, voir walls.resolveArena).
    * Bloc n entier = [n, n+1] ; les bornes couvrent le mur entier
    * (x 65..94, y 33..38, épaisseur 1) avec une marge d'air inoffensive.
    * Ces bornes servent de GRILLE DE DÉPART : `walls.resolveArena` les
