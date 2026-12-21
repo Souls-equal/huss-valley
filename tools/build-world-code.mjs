@@ -56,6 +56,9 @@ const REQUIRED_CALLS = [
   "giveItem",
   "removeItemName",
   "setEveryoneSettingForPlayer",
+  "configureShopCategoryForPlayer",
+  "openShop",
+  "deleteShopItem",
 ];
 
 function validate(code) {

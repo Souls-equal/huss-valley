@@ -1,7 +1,7 @@
 # Architecture — la boucle de partie
 
-**Statut : livré.** 8 modules de jeu, 1 module pur, 53 tests verts, bundle
-de ~36 k caractères sur les 512 k autorisés.
+**Statut : livré.** 8 modules de jeu, 1 module pur, 61 tests verts, bundle
+de ~43 k caractères sur les 512 k autorisés.
 
 Ce document décrit ce qui existe, pas ce qui est prévu : toute divergence
 entre ce texte et le code est un défaut du texte.
@@ -25,7 +25,8 @@ Le code ne construit rien : il **mesure des positions**, **téléporte** et
 ```
 src/config.js        coordonnées, règles, MAPS, SCORE, SKINS, CURRENCY
 src/core/engine.js   le moteur PUR : états, touchers, traversées, classement
-src/game/match.js    la boucle de ticks : coups reçus, votes -> moteur -> effets
+src/game/match.js    la boucle de ticks : coups reçus, choix Hero/Chicken,
+                     votes -> moteur -> effets (y compris l'épinglage)
 src/game/combat.js   arme cosmétique des chasseurs + réglage canAttack
 src/game/hud.js      téléports, messages, nametags (couleur et fond de skin), flèche
 src/game/shop.js     tuiles du shop par joueur (vote des maps, skins, armes)
@@ -62,9 +63,17 @@ start : rôles tirés, TOUT LE MONDE téléporté et étalé
     │   murs : les survivants reçoivent les 2 rects traversables,
     │          les chasseurs non (le décor les bloque)
     │   shop entier -> hidden: true (pendant la partie, aucun bouton)
+    │
+    │   CHOIX (avant chaque manche, y compris la première) :
+    │     gel de 2 s (tout le monde épinglé) -> tirage d'un survivant
+    │     -> page "Hero or Chicken" ouverte dans SON shop ; sans
+    │     réponse en 10 s -> Chicken
     ▼
 running, à chaque tick (20/s) :
     0. relais      : sans aucun chasseur, un survivant est promu
+    0b. choix      : pendant la tentative hero, seuls le hero compte
+                     aux traversées et seul il est attrapable ; les
+                     autres survivants restent épinglés
     1. coups       : chaque coup porté (ctx.hits) convertit si un
                      chasseur frappe un survivant — mêmes règles de
                      zone que la distance, un seul attrapage par tick
@@ -73,8 +82,9 @@ running, à chaque tick (20/s) :
     3. traversées  : le côté observé change -> franchissement du mur
     4. manche finie (tous les survivants ont traversé) :
          repositionnement (survivants -> ligne du côté d'arrivée,
-         chasseurs -> leur ligne) + flip de la cible, et la partie
-         CONTINUE — elle n'a qu'une seule condition de fin
+         chasseurs -> leur ligne) + flip de la cible, gel + nouveau
+         choix, et la partie CONTINUE — elle n'a qu'une seule
+         condition de fin
     ▼
 end (uniquement si plus aucun survivant) :
     message du vainqueur, points de classement, murs solides pour tous,
@@ -143,6 +153,10 @@ appliqué par la couche API : le jeu ne devine jamais une position au tick.
 | `caught {runnerId, hunterId}` | annonce + message au converti + nametag chasseur + murs solides + **arme du converti** + **+5 points** au chasseur |
 | `promoted {id}` | annonce du relais, nametag chasseur, murs solides, **arme du promu** |
 | `legDone {leg, reposition}` | annonce « Crossing N complete », téléports de repositionnement, flèche inversée |
+| `choicePrompt {id}` | catégorie `hv.choice` configurée **pour ce joueur**, tuiles Hero/Chicken créées, `openShop` forcé sur la page, annonce |
+| `choiceMade {id, mode, reason}` | tuiles de choix supprimées (`deleteShopItem`), annonce du résultat |
+| `heroCross {id}` | **+25 Score directs** au hero, annonce, libération des autres survivants |
+| `heroEnd {id, reason}` | tentative interrompue (afk / départ) : annonce, course reprise |
 | `end {winner, reason, leg, standings}` | annonce du vainqueur, **points de classement**, flèches levées, tp spawn, **armes retirées**, shop visible à nouveau |
 
 Le moteur tient aussi deux compteurs par joueur, remis à zéro au départ de
@@ -205,7 +219,46 @@ pour chaque joueur à sa connexion (`setEveryoneSettingForPlayer` avec
 joueurs déjà présents au chargement du code : sans lui, la visée ne se
 pose même pas sur un autre joueur.
 
-## 9. La boutique : vote des maps, skins et armes
+## 9. Le choix Hero / Chicken entre deux manches
+
+À chaque début de manche — **y compris avant la première** — la boucle
+entre dans un mini-jeu de choix piloté par l'état `game.choice` du
+moteur (voir aussi README) :
+
+1. **Gel (2 s, `RULES.choiceDelayMs`)** — `match.updatePins` épingle
+   toutes les positions à chaque tick (`setPosition`) : ni toucher ni
+   traversée n'est possible, le moteur sort de `stepRunning` tant que le
+   choix n'est pas résolu.
+2. **Tirage** — un survivant au hasard reçoit `choicePrompt` : la
+   catégorie `hv.choice` est configurée **pour lui seul**
+   (`configureShopCategoryForPlayer`), deux tuiles sont créées (Hero,
+   Chicken) et son shop s'ouvre (`openShop`, forcé sur la catégorie).
+3. **Réponse** — le clic passe par `onPlayerBoughtShopItem` →
+   `match.onChoiceBought`, qui note `choiceAnswer` ; le moteur consomme
+   au tick suivant (`choiceMade`). Sans réponse en 10 s
+   (`RULES.choiceAnswerMs`), si le joueur part ou s'il est promu :
+   **Chicken** par défaut.
+4. **Hero** — tentative solitaire (`phase: "hero"`, délai de 60 s
+   `RULES.heroAttemptMs`) :
+   - les autres survivants restent épinglés : seuls le hero et les
+     chasseurs bougent ;
+   - seules ses traversées comptent, seul il peut être attrapé (distance
+     **et** coups portés) ;
+   - s'il franchit la ligne : `heroCross` → **+25 Score directs**
+     (`SCORE.heroCross`), libération du pack, puis **le reste doit
+     traverser** (la manche ne se termine que quand tous ont traversé) ;
+   - s'il est pris : conversion normale (`caught`), tentative close,
+     libération — les autres terminent la manche **normalement** ;
+   - afk au-delà du délai ou départ : `heroEnd`, libération.
+5. **Chicken** — plus d'état : la manche se joue comme d'habitude.
+
+Les tuiles de choix sont supprimées (`deleteShopItem`, repli
+`hidden: true`) dès la décision : la catégorie n'existe qu'en cours de
+manche. L'immobilisation est le **seul** endroit du jeu où les positions
+sont réappliquées à chaque tick — le reste du temps, les joueurs sont
+libres.
+
+## 10. La boutique : vote des maps, skins et armes
 
 Trois catégories de shop, des tuiles **par joueur** (`createShopItemForPlayer`)
 — votes, achats et équipements sont personnels :
@@ -216,9 +269,13 @@ Trois catégories de shop, des tuiles **par joueur** (`createShopItemForPlayer`)
   partie (`maps.resolveNext`) : égalité tirée au hasard, aucun vote = la
   map courante est gardée, puis les votes sont oubliés. Un joueur parti est
   retiré du décompte (`onPlayerLeave`).
-- **`hv.skins`** — 8 nametags colorés, 6 fonds de nametag et 6 trainées
-  de particules, prix 30 à 80. Un achat **équipe** le skin ; re-cliquer
-  déséquipe (articles gratuits une fois possédés, `isSelected` dessus).
+- **`hv.skins`** — 12 nametags colorés, 12 fonds de nametag et 10
+  trainées de particules, prix 30 à 80 (effectifs **pairs**, exigence du
+  propriétaire). Un achat **équipe** le skin ; re-cliquer déséquipe
+  (articles gratuits une fois possédés, `isSelected` dessus). Toutes les
+  images sont des noms **vérifiés** dans la doc Bloxd (`block-names` /
+  `item-names`) : « Block of Gold » et « Beacon », pas les faux noms
+  « Gold Block » / « Glowstone ».
 - **`hv.weapons`** — 71 variantes d'armes cosmétiques (Sword, Dagger,
   Club, Mace, Whip ; tous les paliers sauf les lances et les
   boomerangs), de la Wood Sword **gratuite** aux variantes à 70. Elles
@@ -242,7 +299,7 @@ Les **trainées** (`skins.onTick`) n'émettent des particules
 (`api.playParticleEffect`) que si `phase === "running"` et au plus une fois
 par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
 
-## 10. Ce qui n'a pas été vérifié en jeu
+## 11. Ce qui n'a pas été vérifié en jeu
 
 - Les rects traversables (`wallRects`) et les plans d'attaque reposent sur
   les coordonnées fournies (murs `z = 37` et `z = 90`) : si le décor
@@ -253,3 +310,8 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
   murs) n'est pas simulée par le banc d'essai : les positions sont
   déplacées à la main par les tests. Un essai en vrai monde reste à faire,
   avec deux comptes.
+- L'immobilisation du gel repose sur `setPosition` rappelé à chaque tick
+  (épinglage des positions) : à confirmer en vrai (priorité aux
+  déplacements des joueurs, ordre des positions imposées). Idem pour
+  `openShop(toggle, forceCategoryKey)` qui doit forcer la catégorie du
+  shop sur la page de choix pour le joueur qui décide.

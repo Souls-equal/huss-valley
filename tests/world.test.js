@@ -19,8 +19,12 @@ import { createWorld, flatten } from "./support/harness.js";
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 
-/** 15 s d'intermission + une marge : la partie a démarré à coup sûr. */
-const THROUGH_INTERMISSION = 310;
+/** 15 s d'intermission + le gel de 2 s + la réponse automatique au
+ * choix Hero/Chicken + une marge : la partie TOURNE à coup sûr. */
+const THROUGH_INTERMISSION = 360;
+
+/** Passe un gel de choix (2 s) + la réponse automatique du banc. */
+const THROUGH_CHOICE = 50;
 
 /* Places par défaut (1 survivant, 1 chasseur) : centres des lignes. */
 const RUNNER_NORTH = [80.5, 33, 92.5];
@@ -131,12 +135,17 @@ test("each completed crossing repositions everyone and the match goes on", () =>
   assert.deepEqual(world.player("p2").pos, [80, 33, 64]);
   assert.equal(world.arrow("p1").text, "START");
 
+  /* Gel + choix Hero/Chicken avant la manche suivante. */
+  world.tick(THROUGH_CHOICE);
+
   /* Manche 2 : retour au nord. */
   world.movePlayer("p1", [80.5, 33, 91]);
   world.tick(2);
   assert.match(world.chat(), /Crossing 2 complete/);
   assert.deepEqual(world.player("p1").pos, [80.5, 33, 92.5]);
   assert.equal(world.arrow("p1").text, "FINISH");
+
+  world.tick(THROUGH_CHOICE);
 
   /* Manche 3 : la partie ne se termine PAS au bout de N traversées. */
   world.movePlayer("p1", [80.5, 33, 36]);
@@ -291,12 +300,15 @@ test("the whole loop runs without a single error log", () => {
   assert.equal(world.player("p2").pos[2], 95);
   world.movePlayer("p2", HUNTER_MID);
   world.tick(1);
-  /* Deux manches avec repositionnements, la partie continue. */
+  /* Deux manches avec repositionnements, la partie continue (gel +
+   * choix Hero/Chicken passé entre chaque manche). */
   world.movePlayer("p1", [80.5, 33, 36]);
   world.tick(5);
+  world.tick(THROUGH_CHOICE);
   world.movePlayer("p1", [80.5, 33, 91]);
   world.tick(5);
   assert.doesNotMatch(world.chat(), /The Runners win/);
+  world.tick(THROUGH_CHOICE);
   /* Conversion -> victoire des chasseurs -> nouvelle partie. */
   world.movePlayer("p1", [80, 33, 65]);
   world.tick(5);
@@ -320,7 +332,7 @@ test("the shop lists map votes, skins and weapons for every player", () => {
   const skins = items.filter((i) => i.categoryKey === "hv.skins");
   const weapons = items.filter((i) => i.categoryKey === "hv.weapons");
   assert.equal(maps.length, 2, "une tuile par map");
-  assert.equal(skins.length, 20, "8 nametags + 6 fonds + 6 trainees");
+  assert.equal(skins.length, 34, "12 nametags + 12 fonds + 10 trainees");
   assert.equal(weapons.length, 71, "toutes les armes sauf lances et boomerangs");
 
   /* Effectif PAIRE pour chaque catégorie de skins. */
@@ -340,6 +352,8 @@ test("the shop lists map votes, skins and weapons for every player", () => {
   assert.ok(cats.some(([key]) => key === "hv.mapvote"));
   assert.ok(cats.some(([key]) => key === "hv.skins"));
   assert.ok(cats.some(([key, options]) => key === "hv.weapons" && options.customTitle === "Weapons"));
+  /* La catégorie de choix n'existe qu'en cours de manche. */
+  assert.ok(!cats.some(([key]) => key === "hv.choice" || key.indexOf("|hv.choice") !== -1));
 
   /* Tuile de vote : bouton gratuit, compteur a zero, visible en attente. */
   const dunes = world.shopItem("p1", "hv.mapvote", "map.dunes");
@@ -622,6 +636,9 @@ test("a melee converts a runner anywhere, only for a hunter, only in a match", (
   assert.equal(afterSafety.filter((m) => /was caught/.test(m.text)).length, 0, "sécurité passé la ligne");
   assert.ok(afterSafety.some((m) => /Crossing 1 complete/.test(m.text)), "la traversée a quand même lieu");
 
+  /* Gel + choix avant de reprendre (nouvelle manche). */
+  world.tick(THROUGH_CHOICE);
+
   /* Coup ET toucher dans le même tick : un seul attrapage. */
   world.movePlayer("p1", [80, 33, 65]);
   const before = world.state.messages.length;
@@ -654,6 +671,112 @@ test("everyone can be aimed at and hit from the moment they join", () => {
     value: true,
     includeNewJoiners: true,
   });
+});
+
+/* ------------------------------------------------------------------ *
+ * Choix Hero / Chicken entre deux manches
+ * ------------------------------------------------------------------ */
+
+test("every leg starts frozen until a runner picks Hero or Chicken", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(300); // départ : p2 chasseur (random 0.5), p1 survivant
+  assert.match(world.chat(), /The hunt begins/);
+
+  /* Gel : les deux joueurs sont épinglés sur place, même déplacés. */
+  world.movePlayer("p1", [70, 33, 64]);
+  world.movePlayer("p2", [70, 33, 70]);
+  world.tick(2);
+  assert.deepEqual(world.player("p1").pos, RUNNER_NORTH, "survivant figé");
+  assert.deepEqual(world.player("p2").pos, HUNTER_MID, "chasseur figé");
+
+  /* 2 s plus tard : le survivant unique reçoit la page du choix. */
+  world.tick(THROUGH_CHOICE);
+  assert.match(world.chat(), /P1 must choose: Hero or Chicken!/);
+  assert.match(world.chat(), /P1 sticks with the pack - Chicken!/);
+  assert.equal(world.openedShop("p1").forceCategoryKey, "hv.choice");
+  assert.equal(world.shopItem("p1", "hv.choice", "choice.hero"), null, "tuiles supprimées");
+  assert.equal(world.shopItem("p1", "hv.choice", "choice.chicken"), null);
+
+  /* Chicken : libéré, il court où il veut. */
+  world.movePlayer("p1", [70, 33, 64]);
+  world.tick(1);
+  assert.deepEqual(world.player("p1").pos, [70, 33, 64]);
+});
+
+test("the hero crosses alone, earns the bonus, then the pack runs", () => {
+  const world = readyWorld(["p1", "p2", "p3"]);
+  world.setRandom(0.1); // chasseur p1 ; survivants p2, p3 ; tiré : p2
+  world.setAutoChoice("hero");
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.chat(), /P2 crosses as a HERO - alone, for the bonus!/);
+  assert.equal(world.nametag("p1").subtitle[0].str, "HUNTER");
+
+  /* Celui qui attend reste figé ; le chasseur, lui, chasse. */
+  world.movePlayer("p3", [70, 33, 64]);
+  world.movePlayer("p1", [70, 33, 70]);
+  world.tick(1);
+  assert.deepEqual(world.player("p3").pos, [81.5, 33, 92.5], "l'attendant reste figé");
+  assert.deepEqual(world.player("p1").pos, [70, 33, 70], "le chasseur est libre");
+
+  /* Le hero franchit la ligne : +25 directs, libération du pack. */
+  world.movePlayer("p2", [79.5, 33, 36]);
+  world.tick(1);
+  assert.match(world.chat(), /P2 crossed as a HERO! \+25 Score\./);
+  assert.equal(world.currency("p2"), 25);
+
+  world.movePlayer("p3", [70, 33, 50]);
+  world.tick(1);
+  assert.deepEqual(world.player("p3").pos, [70, 33, 50], "libéré après le hero");
+
+  /* Le reste doit traverser : p3 passe, la manche est terminée. */
+  world.movePlayer("p3", [80.5, 33, 36]);
+  world.tick(1);
+  assert.match(world.chat(), /Crossing 1 complete/);
+});
+
+test("a caught hero becomes a hunter and the others keep crossing", () => {
+  const world = readyWorld(["p1", "p2", "p3"]);
+  world.setRandom(0.1); // p1 chasseur ; p2 = hero
+  world.setAutoChoice("hero");
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.chat(), /P2 crosses as a HERO/);
+
+  /* Le chasseur attrape le hero. */
+  world.movePlayer("p2", [80, 33, 65]);
+  world.tick(2);
+  assert.match(world.chat(), /P2 was caught and is now a Hunter/);
+  assert.doesNotMatch(world.chat(), /The Hunters win/, "p3 court encore");
+  assert.equal(world.nametag("p3").subtitle[0].str, "RUNNER");
+
+  /* Les autres sont libérés et terminent la manche normalement. */
+  world.movePlayer("p3", [80.5, 33, 36]);
+  world.tick(1);
+  assert.match(world.chat(), /Crossing 1 complete/);
+  assert.equal(world.nametag("p2").subtitle[0].str, "HUNTER");
+});
+
+test("no answer: the pack runs together after the timeout", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.setAutoChoice(null);
+  world.tick(300); // départ + gel
+  world.tick(40); // fin du gel -> prompt
+  assert.match(world.chat(), /P1 must choose: Hero or Chicken!/);
+  assert.ok(world.shopItem("p1", "hv.choice", "choice.hero"), "tuile Hero ouverte");
+  assert.ok(world.shopItem("p1", "hv.choice", "choice.chicken"), "tuile Chicken ouverte");
+  assert.equal(world.openedShop("p1").forceCategoryKey, "hv.choice");
+
+  /* Sans réponse, il reste figé pendant les 10 s. */
+  world.movePlayer("p1", [70, 33, 64]);
+  world.tick(2);
+  assert.deepEqual(world.player("p1").pos, RUNNER_NORTH, "figé pendant l'attente");
+
+  world.tick(200); // 10 s sans clic -> Chicken par défaut
+  assert.match(world.chat(), /No choice - Chicken! Everyone runs together\./);
+  assert.equal(world.shopItem("p1", "hv.choice", "choice.hero"), null);
+
+  world.movePlayer("p1", [70, 33, 64]);
+  world.tick(1);
+  assert.deepEqual(world.player("p1").pos, [70, 33, 64], "libéré après le timeout");
 });
 
 /* ------------------------------------------------------------------ *

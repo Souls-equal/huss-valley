@@ -126,6 +126,17 @@ export const RULES = {
    * victoire des chasseurs (plus aucun survivant), tout est tiré à
    * nouveau au hasard. */
   carryOverRoles: true,
+
+  /* Choix Hero / Chicken entre deux manches (y compris avant la
+   * première) : tous les joueurs sont immobilisés, puis 2 s plus tard
+   * un survivant tiré au hasard reçoit la page du choix (shop ouvert).
+   * Sans réponse en 10 s : Chicken (tout le monde court ensemble). */
+  choiceDelayMs: 2_000,
+  choiceAnswerMs: 10_000,
+
+  /* Tentative « hero » sans traversée ni attrapage (afk, bloqué) :
+   * au-delà, les autres survivants sont libérés et continuent. */
+  heroAttemptMs: 60_000,
 };
 
 /** Cadence de Bloxd : 20 ticks par seconde (utilisé pour l'affichage HUD). */
@@ -138,6 +149,10 @@ export const TICKS_PER_SECOND = 20;
 export const SCORE = {
   /* Points par survivant attrapé (crédités au chasseur, immédiats). */
   catch: 5,
+
+  /* Points versés DIRECTEMENT au hero s'il traverse seul avec succès
+   * (montant non publié dans le jeu original — choisi ici). */
+  heroCross: 25,
 
   /* Points du classement final : 1er, 2e, 3e… */
   ranking: [50, 30, 20],
@@ -158,13 +173,15 @@ export const CURRENCY = {
 /* =====================================================================
  * SKINS — achetés avec le Score, possédés à vie (PlayerDb)
  * ---------------------------------------------------------------------
- * TROIS catégories de skins à effectif PAIRE : nt. (8), bg. (6),
- * tr. (6). La quatrième, wp., reprend le catalogue d'armes (71 entrées,
- * hors lances et boomerangs) :
+ * Catégories de skins à effectif PAIRE : nt. (12), bg. (12), tr. (10) ;
+ * la quatrième, wp., reprend le catalogue d'armes (71 entrées — exception
+ * impaire acceptée par le propriétaire — hors lances et boomerangs) :
  *   nt.  couleurs de nom (nametag)
  *   bg.  couleurs de FOND derrière le nametag
  *   tr.  trainées de particules (pendant les parties seulement)
  *   wp.  variantes d'armes cosmétiques (tenues par les chasseurs)
+ * Toutes les images (`image`) sont des noms vérifiés dans la doc Bloxd
+ * (block-names / item-names) : « Block of Gold », pas « Gold Block ».
  * ===================================================================== */
 
 /** Clé PlayerDb :
@@ -223,10 +240,14 @@ export const SKINS = {
     { id: "nt.blue", name: "Blue Name", price: 30, colour: "#6bb6ff", image: "Blue Wool" },
     { id: "nt.green", name: "Green Name", price: 30, colour: "#6bff9c", image: "Green Wool" },
     { id: "nt.orange", name: "Orange Name", price: 30, colour: "#ff9f43", image: "Orange Wool" },
-    { id: "nt.gold", name: "Gold Name", price: 60, colour: "#ffd76a", image: "Gold Block" },
+    { id: "nt.gold", name: "Gold Name", price: 60, colour: "#ffd76a", image: "Block of Gold" },
     { id: "nt.purple", name: "Purple Name", price: 60, colour: "#c98cff", image: "Purple Wool" },
     { id: "nt.cyan", name: "Cyan Name", price: 30, colour: "#4dd8ff", image: "Cyan Wool" },
     { id: "nt.pink", name: "Pink Name", price: 60, colour: "#ff7ab8", image: "Pink Wool" },
+    { id: "nt.yellow", name: "Yellow Name", price: 30, colour: "#ffe066", image: "Yellow Wool" },
+    { id: "nt.lime", name: "Lime Name", price: 30, colour: "#b8ff5c", image: "Lime Wool" },
+    { id: "nt.gray", name: "Gray Name", price: 60, colour: "#b9c2d0", image: "Gray Wool" },
+    { id: "nt.brown", name: "Brown Name", price: 30, colour: "#d8a678", image: "Brown Wool" },
   ],
 
   /* Fond du nametag : `background` est posé tel quel dans
@@ -237,18 +258,29 @@ export const SKINS = {
     { id: "bg.crimson", name: "Crimson Background", price: 30, background: "#7f1d2e", image: "Red Wool" },
     { id: "bg.forest", name: "Forest Background", price: 30, background: "#14532d", image: "Green Wool" },
     { id: "bg.rose", name: "Rose Background", price: 30, background: "#9d174d", image: "Pink Wool" },
-    { id: "bg.sunset", name: "Sunset Background", price: 60, background: { colours: ["#ff9a3c", "#ff3f6c"] }, image: "Gold Block" },
+    { id: "bg.sunset", name: "Sunset Background", price: 60, background: { colours: ["#ff9a3c", "#ff3f6c"] }, image: "Orange Wool" },
     { id: "bg.ocean", name: "Ocean Background", price: 60, background: { colours: ["#22d3ee", "#1e3a8a"] }, image: "Blue Wool" },
+    { id: "bg.steel", name: "Steel Background", price: 30, background: "#334155", image: "Gray Concrete" },
+    { id: "bg.sand", name: "Sand Background", price: 30, background: "#d9c78f", image: "Sand" },
+    { id: "bg.plum", name: "Plum Background", price: 30, background: "#6b21a8", image: "Magenta Wool" },
+    { id: "bg.amber", name: "Amber Background", price: 60, background: { colours: ["#f59e0b", "#b45309"] }, image: "Hay Bale" },
+    { id: "bg.emerald", name: "Emerald Background", price: 60, background: { colours: ["#34d399", "#064e3b"] }, image: "Lime Wool" },
+    { id: "bg.lavender", name: "Lavender Background", price: 60, background: { colours: ["#c4b5fd", "#6d28d9"] }, image: "Purple Wool" },
   ],
 
-  /* Traînées de particules : visibles UNIQUEMENT pendant les parties. */
+  /* Traînées de particules : visibles UNIQUEMENT pendant les parties.
+   * `texture` : liste officielle PARTICLES.md (bloxd.io/docs). */
   trails: [
-    { id: "tr.spark", name: "Spark Trail", price: 50, texture: "glint", colour: [255, 215, 100], image: "Glowstone" },
+    { id: "tr.spark", name: "Spark Trail", price: 50, texture: "glint", colour: [255, 215, 100], image: "Beacon" },
     { id: "tr.frost", name: "Frost Trail", price: 50, texture: "snowflake", colour: [160, 230, 255], image: "Ice" },
     { id: "tr.bubble", name: "Bubble Trail", price: 55, texture: "bubble", colour: [130, 215, 255], image: "Glass" },
     { id: "tr.mist", name: "Mist Trail", price: 55, texture: "drift", colour: [205, 215, 230], image: "White Wool" },
     { id: "tr.heart", name: "Heart Trail", price: 80, texture: "heart", colour: [255, 120, 170], image: "Pink Wool" },
     { id: "tr.void", name: "Void Trail", price: 80, texture: "soul_0", colour: [190, 130, 255], image: "Obsidian" },
+    { id: "tr.critical", name: "Critical Trail", price: 60, texture: "critical_hit", colour: [255, 140, 60], image: "Red Wool" },
+    { id: "tr.puff", name: "Puff Trail", price: 50, texture: "pixel_puff_6", colour: [240, 244, 255], image: "Sponge" },
+    { id: "tr.square", name: "Square Trail", price: 55, texture: "square_particle", colour: [140, 160, 255], image: "Stone Bricks" },
+    { id: "tr.arrow", name: "Arrow Trail", price: 70, texture: "arrow", colour: [210, 225, 255], image: "Arrow" },
   ],
 
   /* Variantes d'armes cosmétiques : l'objet réellement tenu par le
@@ -276,4 +308,11 @@ export const SHOP = {
   weaponsCategory: "hv.weapons",
   weaponsTitle: "Weapons",
   weaponsDescription: "Cosmetic weapons held by hunters. Spears and boomerangs are not included.",
+  /* Choix Hero / Chicken : catégorie ouverte UNE fois par manche, pour
+   * le seul survivant tiré au hasard (voir src/game/match.js). */
+  choiceCategory: "hv.choice",
+  choiceTitle: "Hero or Chicken",
+  choiceDescription: "One runner picks: cross alone for a bonus, or stay with the pack.",
+  choiceHeroKey: "choice.hero",
+  choiceChickenKey: "choice.chicken",
 };

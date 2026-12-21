@@ -34,6 +34,13 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   gratuite par défaut, variante achetée si possédée — retirée en fin de
   partie. L'objet est réel (`giveItem`) : il change l'apparence tenue,
   jamais les règles.
+- **Hero ou Chicken entre chaque manche** (y compris avant la première) :
+  tout le monde est **immobilisé 2 s**, puis un survivant tiré au hasard
+  reçoit la page du choix ouverte dans son shop — **Hero** (traversée
+  solitaire : **+25 Score directs** s'il franchit la ligne, conversion
+  s'il est pris) ou **Chicken** (tout le monde court en même temps).
+  Sans réponse en **10 s** : Chicken. Les images du shop sont des noms
+  **vérifiés** dans la doc Bloxd (`block-names` / `item-names`).
 - **Score persistant** : +5 par attrapage, puis points de classement en fin
   de partie (traversées puis attrapages) : 50 / 30 / 20 puis 10. Sauvegardé
   par joueur (PlayerDb) — il survit aux rechargements.
@@ -80,7 +87,7 @@ Trois catégories dans le shop Bloxd, des tuiles **par joueur** :
 | Catégorie | Contenu |
 | --- | --- |
 | `Map Vote` | une tuile par map, bouton gratuit « Vote » — le vote donne la **prochaine** partie (un vote par joueur, révocable ; égalité tirée au hasard, aucun vote = map gardée) |
-| `Skins` | 8 couleurs de nametag, 6 fonds de nametag (30–60) et 6 trainées de particules (50–80), payées avec le score ; un achat **équipe** directement, re-cliquer déséquipe |
+| `Skins` | **12** couleurs de nametag, **12** fonds de nametag (30–60) et **10** trainées de particules (50–80), payées avec le score ; un achat **équipe** directement, re-cliquer déséquipe |
 | `Weapons` | 71 variantes d'armes cosmétiques (Sword, Dagger, Club, Mace, Whip — tous les paliers ; ni lances ni boomerangs) : la **Wood Sword est gratuite**, les variantes coûtent 20 à 70 |
 
 - Les articles n'ont **jamais** de `cost` : le prix est affiché, le débit est
@@ -113,7 +120,7 @@ npm run watch   # reconstruction automatique
 - `src/core/` est pur (aucun appel à `api`) : c'est ce qui le rend testable.
 - Textes visibles en jeu en **anglais** ; commentaires, commits et docs en
   **français**. Zéro emoji.
-- Bundle limité à **512 000 caractères** (actuellement ~36 k).
+- Bundle limité à **512 000 caractères** (actuellement ~43 k).
 
 ## Règles détaillées
 
@@ -136,6 +143,14 @@ npm run watch   # reconstruction automatique
 - **Visée** : chaque joueur reçoit `canAttack = true` à sa connexion
   (réglage vu par tous, valable aussi pour les futurs arrivants) : sans
   lui, la visée ne se pose même pas sur un autre joueur.
+- **Hero / Chicken** : à chaque début de manche, gel de **2 s** puis un
+  survivant tiré au hasard choisit dans le shop entre **Hero** (traversée
+  solitaire, **+25 Score** directs s'il réussit, conversion s'il est pris)
+  et **Chicken** (course commune). Pendant la tentative hero, les autres
+  survivants sont **immobilisés** (positions réappliquées à chaque tick) :
+  seul le hero est compté aux traversées et seul il peut être attrapé.
+  Sans réponse en **10 s** : Chicken. Si le hero échoue, il devient
+  chasseur et **les autres terminent la manche normalement**.
 - **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;
   seul un survivant reçoit les deux `setWalkThroughRect` (accordés au
   départ, retirés à la conversion, à la promotion et à la fin de partie).
