@@ -14,7 +14,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { ARENA, SPAWN_POS } from "../src/config.js";
+import { ARENA, SKINS, SPAWN_POS } from "../src/config.js";
 import { createWorld, flatten } from "./support/harness.js";
 
 const EMOJI = /\p{Extended_Pictographic}/u;
@@ -37,7 +37,14 @@ function readyWorld(playerIds) {
 
 test("the bundle loads and defines the expected callbacks", () => {
   const world = createWorld();
-  for (const name of ["tick", "onPlayerJoin", "onPlayerLeave", "onPlayerBoughtShopItem", "playerCommand"]) {
+  for (const name of [
+    "tick",
+    "onPlayerJoin",
+    "onPlayerLeave",
+    "onPlayerBoughtShopItem",
+    "onPlayerDamagingOtherPlayer",
+    "playerCommand",
+  ]) {
     assert.equal(typeof world.callbacks[name], "function", "missing callback: " + name);
   }
 });
@@ -306,18 +313,33 @@ test("the whole loop runs without a single error log", () => {
  * Shop : vote des maps, skins, score, trainees
  * ------------------------------------------------------------------ */
 
-test("the shop lists map votes and skins for every player", () => {
+test("the shop lists map votes, skins and weapons for every player", () => {
   const world = readyWorld(["p1", "p2"]);
   const items = world.shopItems("p1");
   const maps = items.filter((i) => i.categoryKey === "hv.mapvote");
   const skins = items.filter((i) => i.categoryKey === "hv.skins");
+  const weapons = items.filter((i) => i.categoryKey === "hv.weapons");
   assert.equal(maps.length, 2, "une tuile par map");
-  assert.equal(skins.length, 9, "5 nametags + 4 trainees");
+  assert.equal(skins.length, 20, "8 nametags + 6 fonds + 6 trainees");
+  assert.equal(weapons.length, 71, "toutes les armes sauf lances et boomerangs");
+
+  /* Effectif PAIRE pour chaque catégorie de skins. */
+  assert.equal(SKINS.nametags.length % 2, 0, "nametags en nombre pair");
+  assert.equal(SKINS.backgrounds.length % 2, 0, "fonds en nombre pair");
+  assert.equal(SKINS.trails.length % 2, 0, "trainees en nombre pair");
+
+  /* Les lances et les boomerangs n'y sont pas ; les familles oui. */
+  assert.ok(!weapons.some((w) => w.itemKey.indexOf("spear") !== -1), "pas de lances");
+  assert.ok(!weapons.some((w) => w.itemKey.indexOf("boomerang") !== -1), "pas de boomerangs");
+  for (const key of ["wp.sword.iron", "wp.sword.knight", "wp.dagger.wood", "wp.whip.astral", "wp.mace.geo"]) {
+    assert.ok(weapons.some((w) => w.itemKey === key), key + " doit etre en vente");
+  }
 
   /* Catégories configurées avec leur titre. */
   const cats = world.shopCategories();
   assert.ok(cats.some(([key]) => key === "hv.mapvote"));
   assert.ok(cats.some(([key]) => key === "hv.skins"));
+  assert.ok(cats.some(([key, options]) => key === "hv.weapons" && options.customTitle === "Weapons"));
 
   /* Tuile de vote : bouton gratuit, compteur a zero, visible en attente. */
   const dunes = world.shopItem("p1", "hv.mapvote", "map.dunes");
@@ -332,6 +354,14 @@ test("the shop lists map votes and skins for every player", () => {
   assert.match(flatten(red.description), /30 Score/);
   assert.equal(red.cost, undefined);
   assert.equal(red.isSelected, false);
+
+  /* L'arme par defaut est gratuite, les variantes ont un prix. */
+  const wood = world.shopItem("p1", "hv.weapons", "wp.sword.wood");
+  assert.match(flatten(wood.description), /Free/);
+  assert.match(flatten(wood.buyButtonText), /Get/);
+  const iron = world.shopItem("p1", "hv.weapons", "wp.sword.iron");
+  assert.match(flatten(iron.description), /30 Score/);
+  assert.equal(iron.cost, undefined);
 });
 
 test("voting for a map updates every shop and switches the next match", () => {
@@ -477,6 +507,153 @@ test("particle trails only emit during matches", () => {
   assert.equal(bursts[bursts.length - 1].manualEmitCount, 5);
   /* p2 n'a pas de trainee : une seule salve par intervalle. */
   assert.ok(bursts.length <= 6, "une seule trainee equipee");
+});
+
+/* ------------------------------------------------------------------ *
+ * Armes des chasseurs, coups portés, fonds de nametag
+ * ------------------------------------------------------------------ */
+
+test("hunters hold a free Wood Sword until the match ends, and a bought variant replaces it", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.setRandom(0.1); // -> p1 chasseur au tirage
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.lastMessageTo("p1"), /You are a HUNTER/);
+
+  /* L'épée de bois par défaut est donnée au chasseur, jamais au
+   * survivant. */
+  assert.deepEqual(
+    world.inventoryLog("p1").map((e) => e.type + ":" + e.itemName),
+    ["give:Wood Sword"],
+  );
+  assert.equal(world.holdsItem("p1", "Wood Sword"), true);
+  assert.equal(world.inventoryLog("p2").length, 0, "le survivant n'a rien");
+
+  /* p2 est pris : converti -> armé aussitôt, puis fin de partie ->
+   * désarmé avec tout le monde. */
+  world.movePlayer("p2", [80, 33, 65]);
+  world.tick(2);
+  assert.match(world.chat(), /The Hunters win/);
+  assert.deepEqual(
+    world.inventoryLog("p2").map((e) => e.type + ":" + e.itemName),
+    ["give:Wood Sword", "remove:Wood Sword"],
+  );
+  assert.equal(world.holdsItem("p1", "Wood Sword"), false);
+  assert.equal(world.holdsItem("p2", "Wood Sword"), false);
+
+  /* 55 points (5 d'attrapage + 1er du classement) : p1 achète la
+   * variante Iron Sword (30). */
+  assert.equal(world.currency("p1"), 55);
+  world.buy("p1", "hv.weapons", "wp.sword.iron");
+  assert.match(world.lastMessageTo("p1"), /Bought and equipped: Iron Sword/);
+  assert.equal(world.currency("p1"), 25);
+
+  /* Partie suivante : la variante achetée remplace l'épée de bois
+   * gratuite (jamais redonnée). */
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.chat(), /The hunt begins/);
+  assert.equal(world.holdsItem("p1", "Wood Sword"), false);
+  assert.equal(world.holdsItem("p1", "Iron Sword"), true);
+  assert.equal(world.inventoryLog("p2").length, 2, "toujours rien pour p2");
+});
+
+test("a bought nametag background colours the name from the next match", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(THROUGH_INTERMISSION); // random 0.5 -> p2 chasseur
+  assert.equal(world.nametag("p1").backgroundColor, undefined);
+
+  /* p1 se fait prendre : 30 points, le shop se rouvre. */
+  world.movePlayer("p1", [80, 33, 65]);
+  world.tick(2);
+  assert.match(world.chat(), /The Hunters win/);
+  assert.equal(world.currency("p1"), 30);
+
+  world.buy("p1", "hv.skins", "bg.midnight");
+  assert.match(world.lastMessageTo("p1"), /Bought and equipped: Midnight Background/);
+  assert.equal(world.currency("p1"), 0);
+
+  /* Nametag suivant : le fond accompagne le nom, sans exception. */
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.chat(), /The hunt begins/);
+  assert.equal(world.nametag("p1").backgroundColor, "#101426");
+  assert.equal(world.nametag("p2").backgroundColor, undefined);
+});
+
+test("a melee converts a runner anywhere, only for a hunter, only in a match", () => {
+  const world = readyWorld(["p1", "p2"]);
+
+  /* Hors partie : le coup est reporté (dégâts plafonnés à 1), rien ne
+   * se convertit. */
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, { name: "Fist" }), 1);
+  world.tick(1);
+  assert.doesNotMatch(world.chat(), /was caught/);
+
+  /* En partie (p1 chasseur) : 28 blocs les séparent — la distance ne
+   * toucherait pas, le coup convertit. */
+  world.setRandom(0.1);
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.lastMessageTo("p1"), /You are a HUNTER/);
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, { name: "Wood Sword" }), 1);
+  world.tick(1);
+  assert.match(world.chat(), /P2 was caught and is now a Hunter/);
+  assert.match(world.chat(), /The Hunters win/);
+
+  /* Partie suivante (p2 chasseur) : un coup du survivant ne convertit
+   * pas, quelle que soit la distance. */
+  world.setRandom(0.9);
+  world.tick(THROUGH_INTERMISSION);
+  assert.match(world.lastMessageTo("p2"), /You are a HUNTER/);
+  let since = world.state.messages.length;
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, null), 1);
+  world.tick(1);
+  assert.equal(
+    world.state.messages.slice(since).filter((m) => /was caught/.test(m.text)).length,
+    0,
+    "le survivant ne convertit pas",
+  );
+  assert.equal(world.nametag("p1").subtitle[0].str, "RUNNER");
+
+  /* Passé la ligne cible : zone d'arrivée, même un chasseur collé au
+   * corps-à-corps n'attrape pas — la traversée a lieu, pas la prise. */
+  world.movePlayer("p1", [80, 33, 36]);
+  since = world.state.messages.length;
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p2", "p1", 10, null), 1);
+  world.tick(1);
+  const afterSafety = world.state.messages.slice(since);
+  assert.equal(afterSafety.filter((m) => /was caught/.test(m.text)).length, 0, "sécurité passé la ligne");
+  assert.ok(afterSafety.some((m) => /Crossing 1 complete/.test(m.text)), "la traversée a quand même lieu");
+
+  /* Coup ET toucher dans le même tick : un seul attrapage. */
+  world.movePlayer("p1", [80, 33, 65]);
+  const before = world.state.messages.length;
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p2", "p1", 10, null), 1);
+  world.tick(1);
+  const catches = world.state.messages
+    .slice(before)
+    .filter((m) => /was caught/.test(m.text));
+  assert.equal(catches.length, 1, "un seul attrapage par tick");
+  assert.match(world.chat(), /The Hunters win/);
+});
+
+test("everyone can be aimed at and hit from the moment they join", () => {
+  const world = readyWorld(["p1", "p2"]);
+  for (const id of ["p1", "p2"]) {
+    assert.deepEqual(world.everyoneSetting(id, "canAttack"), {
+      playerId: id,
+      setting: "canAttack",
+      value: true,
+      includeNewJoiners: true,
+    });
+  }
+
+  /* Un arrivant tardif reçoit le même réglage. */
+  world.addPlayer("p3", "P3", SPAWN_POS);
+  world.callbacks.onPlayerJoin("p3");
+  assert.deepEqual(world.everyoneSetting("p3", "canAttack"), {
+    playerId: "p3",
+    setting: "canAttack",
+    value: true,
+    includeNewJoiners: true,
+  });
 });
 
 /* ------------------------------------------------------------------ *

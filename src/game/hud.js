@@ -46,8 +46,10 @@ const ROLE_STYLE = {
  *
  * `nameColour` : couleur de skin posée sur le NOM (le sous-titre de
  * rôle garde sa couleur — les deux informations restent lisibles).
+ * `bgColour` : fond de skin (couleur CSS ou dégradé) posé sur
+ * `nameTagInfo.backgroundColor`, ou `null` pour le fond par défaut.
  */
-export function setNametag(playerId, role, nameColour) {
+export function setNametag(playerId, role, nameColour, bgColour) {
   const style = ROLE_STYLE[role] || ROLE_STYLE.waiting;
   const name = getEntityNameSafe(playerId);
   const tag = {
@@ -55,6 +57,7 @@ export function setNametag(playerId, role, nameColour) {
     subtitle: [bold(style.label, style.colour)],
     healthbar: { display: "never" },
   };
+  if (bgColour) tag.backgroundColor = bgColour;
   try {
     api.setTargetedPlayerSettingForEveryone(playerId, "nameTagInfo", tag, true);
   } catch (error) {

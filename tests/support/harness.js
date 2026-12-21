@@ -57,6 +57,10 @@ export function createWorld() {
     particles: [],
     /* Appels setWalkThroughRect : { playerId, pos1, pos2, type }. */
     walkThrough: [],
+    /* Journal de l'inventaire artificiel (giveItem / removeItemName). */
+    inventoryLog: [],
+    /* setEveryoneSettingForPlayer : { playerId, setting, value, ... }. */
+    everyoneSettings: [],
   };
 
   const api = {
@@ -181,6 +185,22 @@ export function createWorld() {
         pos2: [pos2[0], pos2[1], pos2[2]],
         type,
       });
+    },
+
+    /* --- inventaire (armes cosmétiques des chasseurs) --- */
+    giveItem(playerId, itemName, itemAmount, attributes) {
+      const amount = Math.max(1, Math.floor(itemAmount || 1));
+      state.inventoryLog.push({ type: "give", playerId, itemName, amount });
+      return amount;
+    },
+    removeItemName(playerId, itemName, amount) {
+      const qty = Math.max(1, Math.floor(amount || 1));
+      state.inventoryLog.push({ type: "remove", playerId, itemName, amount: qty });
+    },
+
+    /* --- settings par entité (canAttack, etc.) --- */
+    setEveryoneSettingForPlayer(playerId, setting, value, includeNewJoiners) {
+      state.everyoneSettings.push({ playerId, setting, value, includeNewJoiners });
     },
   };
 
@@ -327,6 +347,32 @@ export function createWorld() {
     /** Tous les appels setWalkThroughRect d'un joueur. */
     walkThroughCalls(playerId) {
       return state.walkThrough.filter((entry) => entry.playerId === playerId);
+    },
+
+    /* --- inventaire / settings d'entité --- */
+
+    /** Journal complet des dons/retraits d'un joueur (copies). */
+    inventoryLog(playerId) {
+      return state.inventoryLog
+        .filter((entry) => entry.playerId === playerId)
+        .map((entry) => ({ ...entry }));
+    },
+    /** Le joueur tient-il encore cet objet ? (dernier état du journal) */
+    holdsItem(playerId, itemName) {
+      let count = 0;
+      for (const entry of state.inventoryLog) {
+        if (entry.playerId !== playerId || entry.itemName !== itemName) continue;
+        count += entry.type === "give" ? 1 : -1;
+      }
+      return count > 0;
+    },
+    /** Dernier setEveryoneSettingForPlayer d'un joueur (null = jamais). */
+    everyoneSetting(playerId, setting) {
+      let found = null;
+      for (const entry of state.everyoneSettings) {
+        if (entry.playerId === playerId && entry.setting === setting) found = { ...entry };
+      }
+      return found;
     },
   };
 }

@@ -1,11 +1,13 @@
-/* Le shop du jeu : vote des maps + skins.
+/* Le shop du jeu : vote des maps + skins + armes cosmétiques.
  *
- * Deux catégories, des articles PAR JOUEUR (`createShopItemForPlayer` —
+ * Trois catégories, des articles PAR JOUEUR (`createShopItemForPlayer` —
  * les votes, les achats et les équipements sont personnels) :
  *
  *   hv.mapvote : une tuile par map, bouton gratuit "Vote" ;
- *   hv.skins   : une tuile par skin, prix affiché, débité à la main
- *                (jamais de `cost` : Bloxd ne débite rien tout seul).
+ *   hv.skins   : une tuile par skin (couleur de nom, fond de nametag,
+ *                trainée), prix affiché, débité à la main (jamais de
+ *                `cost` : Bloxd ne débite rien tout seul) ;
+ *   hv.weapons : une tuile par variante d'arme des chasseurs.
  *
  * PENDANT UNE PARTIE, tout est caché : chaque article est réécrit avec
  * `hidden: true` — « Bloxd n'a pas de supprimer un article : hidden fait
@@ -37,6 +39,11 @@ function ensureCategories() {
       customTitle: SHOP.skinsTitle,
       description: SHOP.skinsDescription,
       sortPriority: 20,
+    });
+    api.configureShopCategory(SHOP.weaponsCategory, {
+      customTitle: SHOP.weaponsTitle,
+      description: SHOP.weaponsDescription,
+      sortPriority: 30,
     });
   } catch (error) {
     reportError("shop.categories", error);
@@ -85,14 +92,20 @@ function mapItem(mapIndex, voteCount, isCurrent, hidden) {
   return item;
 }
 
-function skinItem(playerId, skin, hidden) {
+/** Une ligne de description propre au type de skin (préfixe de l'id). */
+function skinKindLine(skin) {
+  const slot = skin.id.slice(0, skin.id.indexOf("."));
+  if (slot === "tr") return "Particle trail, shown during matches.";
+  if (slot === "bg") return "Colour behind your name and role.";
+  if (slot === "wp") return "Weapon held by hunters - purely cosmetic.";
+  return "Colour of your name above your head.";
+}
+
+function skinItem(playerId, skin, hidden, sortPriority) {
   const isOwned = skins.owned(playerId, skin.id);
   const isEquipped = skins.equipped(playerId, skin.id);
-  const isTrail = skin.id.indexOf("tr.") === 0;
   const description = [
-    isTrail
-      ? text("Particle trail, shown during matches.", COLOURS.soft)
-      : text("Colour of your name above your head.", COLOURS.soft),
+    text(skinKindLine(skin), COLOURS.soft),
     text("\n", COLOURS.soft),
   ];
   if (isOwned) {
@@ -104,24 +117,33 @@ function skinItem(playerId, skin, hidden) {
   } else {
     description.push(
       text("Price: ", COLOURS.soft),
-      text(skin.price + " " + CURRENCY.label, COLOURS.gold, { fontWeight: "bold" }),
+      text(
+        skin.price > 0 ? skin.price + " " + CURRENCY.label : "Free",
+        COLOURS.gold,
+        { fontWeight: "bold" },
+      ),
       text(
         score.canAfford(playerId, skin.price) ? "" : " (not enough)",
         COLOURS.muted,
       ),
     );
   }
+  const isTrail = skin.id.indexOf("tr.") === 0;
   const item = {
     image: skin.image || "White Wool",
     customTitle: [text(skin.name, COLOURS.white, { fontWeight: "bold" })],
     description,
     buyButtonText: [
       text(
-        isOwned ? (isEquipped ? "Unequip" : "Equip") : "Buy " + skin.price,
+        isOwned
+          ? (isEquipped ? "Unequip" : "Equip")
+          : skin.price > 0
+            ? "Buy " + skin.price
+            : "Get",
         COLOURS.white,
       ),
     ],
-    sortPriority: isTrail ? 50 : 100,
+    sortPriority: sortPriority !== undefined ? sortPriority : isTrail ? 50 : 100,
     canBuy: isOwned || score.canAfford(playerId, skin.price),
     isSelected: isEquipped,
   };
@@ -156,8 +178,20 @@ export function render(playerId, phase) {
   for (const skin of SKINS.nametags) {
     put(playerId, SHOP.skinsCategory, skin.id, skinItem(playerId, skin, hidden));
   }
+  for (const skin of SKINS.backgrounds) {
+    put(playerId, SHOP.skinsCategory, skin.id, skinItem(playerId, skin, hidden));
+  }
   for (const skin of SKINS.trails) {
     put(playerId, SHOP.skinsCategory, skin.id, skinItem(playerId, skin, hidden));
+  }
+  for (let i = 0; i < SKINS.weapons.length; i++) {
+    const weapon = SKINS.weapons[i];
+    put(
+      playerId,
+      SHOP.weaponsCategory,
+      weapon.id,
+      skinItem(playerId, weapon, hidden, SKINS.weapons.length - i),
+    );
   }
 }
 
@@ -179,7 +213,7 @@ export function onBought(playerId, categoryKey, itemKey) {
     onVote(playerId, itemKey);
     return true;
   }
-  if (categoryKey === SHOP.skinsCategory) {
+  if (categoryKey === SHOP.skinsCategory || categoryKey === SHOP.weaponsCategory) {
     onSkin(playerId, itemKey);
     return true;
   }

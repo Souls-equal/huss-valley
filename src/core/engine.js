@@ -4,8 +4,9 @@
  *
  *   intermission (15 s au spawn)
  *     -> départ : 1 chasseur au hasard, tous les autres survivants
- *     -> les survivants doivent atteindre l'autre ligne ; un toucher les
- *        convertit immédiatement en chasseur (ils chassent dès ce tick)
+ *     -> les survivants doivent atteindre l'autre ligne ; un toucher
+ *        (distance OU coup porté, cf. ctx.hits) les convertit
+ *        immédiatement en chasseur (ils chassent dès ce tick)
  *     -> quand TOUS les survivants ont traversé : repositionnement sur la
  *        ligne du côté d'arrivée, nouvelle manche dans l'autre sens, les
  *        chasseurs (y compris les fraîchement attrapés) se re-lignent
@@ -237,7 +238,9 @@ function endMatch(game, winner, reason, now, events, players) {
  * Avance la partie d'un tick.
  *
  * @param game   état muté en place
- * @param ctx    { now, players, positions, random, arena }
+ * @param ctx    { now, players, positions, random, arena, hits }
+ *               `hits` : coups portés [{ from, to }] du callback de
+ *               dégâts, même règles de conversion que la distance
  * @returns      liste d'événements à appliquer par la couche api
  */
 export function step(game, ctx) {
@@ -311,6 +314,26 @@ function stepRunning(game, ctx, events) {
   const radiusSq = RULES.tagRadius * RULES.tagRadius;
   const caught = [];
   const alreadyCaught = new Set();
+
+  /* 1a. Coups portés (`onPlayerDamagingOtherPlayer` -> ctx.hits) : le
+   * hit PRouve le contact (épée ou main nue), pas besoin de distance —
+   * mais les règles de zone restent les mêmes, et seul un chasseur
+   * convertit un survivant. */
+  for (const hit of ctx.hits || []) {
+    const attackerId = hit.from;
+    const targetId = hit.to;
+    if (game.roles[attackerId] !== "hunter") continue;
+    if (game.roles[targetId] !== "runner") continue;
+    if (alreadyCaught.has(targetId)) continue;
+    const attackerPos = positions[attackerId];
+    const targetPos = positions[targetId];
+    if (!attackerPos || !targetPos) continue; // chargement en cours
+    if (pastGoal(attackerPos) || pastGoal(targetPos)) continue;
+    alreadyCaught.add(targetId);
+    caught.push({ runnerId: targetId, hunterId: attackerId });
+  }
+
+  /* 1b. Toucher par distance. */
   for (const hunterId of hunters) {
     const hunterPos = positions[hunterId];
     if (!hunterPos || pastGoal(hunterPos)) continue;

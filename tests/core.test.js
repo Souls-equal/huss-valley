@@ -192,6 +192,87 @@ test("outside the radius nothing happens", () => {
   assert.equal(game.phase, "running");
 });
 
+test("a landed hit converts the runner even far from the hunter", () => {
+  const { game } = startGame(); // p2 chasseur, p1 survivant
+  /* 28 blocs les séparent : la distance ne toucherait pas, mais le coup
+   * prouve le contact (épée ou main nue) — les règles de zone restent. */
+  const events = step(
+    game,
+    ctx({ now: INTERMISSION_END + 50, hits: [{ from: "p2", to: "p1" }] }),
+  );
+  const caught = events.filter((e) => e.type === "caught");
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].runnerId, "p1");
+  assert.equal(caught[0].hunterId, "p2");
+  assert.equal(game.catches.p2, 1, "attrapage crédité");
+  const end = events.find((e) => e.type === "end");
+  assert.ok(end, "dernier survivant converti -> fin");
+  assert.equal(end.winner, "hunters");
+});
+
+test("a hit never converts the other way around, nor past the line", () => {
+  /* Le survivant frappe le chasseur : dégâts portés, aucune conversion. */
+  const back = startGame();
+  const backEvents = step(
+    back.game,
+    ctx({ now: INTERMISSION_END + 50, hits: [{ from: "p1", to: "p2" }] }),
+  );
+  assert.equal(backEvents.filter((e) => e.type === "caught").length, 0);
+  assert.equal(back.game.phase, "running");
+
+  /* Survivant déjà passé la ligne cible : zone d'arrivée, intouchable
+   * même au corps-à-corps. */
+  const safe = startGame();
+  const safeEvents = step(
+    safe.game,
+    ctx({
+      now: INTERMISSION_END + 50,
+      positions: { p1: [80, 33, 36.5], p2: [80, 33, 64] },
+      hits: [{ from: "p2", to: "p1" }],
+    }),
+  );
+  assert.equal(safeEvents.filter((e) => e.type === "caught").length, 0);
+
+  /* Réciproquement : chasseur passé la ligne, le survivant qui court
+   * encore est hors de portée. */
+  const hunterPast = startGame();
+  const hunterEvents = step(
+    hunterPast.game,
+    ctx({
+      now: INTERMISSION_END + 50,
+      positions: { p1: [80, 33, 64], p2: [80, 33, 36.5] },
+      hits: [{ from: "p2", to: "p1" }],
+    }),
+  );
+  assert.equal(hunterEvents.filter((e) => e.type === "caught").length, 0);
+  assert.equal(hunterPast.game.phase, "running");
+});
+
+test("a hit and a touch in the same tick count as one catch", () => {
+  const { game } = startGame();
+  /* Collés à 1 bloc ET coup porté : un seul événement `caught`. */
+  const events = step(
+    game,
+    ctx({
+      now: INTERMISSION_END + 50,
+      positions: { p1: [80, 33, 65], p2: HUNTER_MID.slice() },
+      hits: [{ from: "p2", to: "p1" }],
+    }),
+  );
+  assert.equal(events.filter((e) => e.type === "caught").length, 1);
+  assert.equal(game.catches.p2, 1, "crédité une seule fois");
+});
+
+test("hits are ignored while the game waits", () => {
+  const game = createGame(T0);
+  const events = step(
+    game,
+    ctx({ now: INTERMISSION_END - 6_000, hits: [{ from: "p2", to: "p1" }] }),
+  );
+  assert.equal(events.filter((e) => e.type === "caught").length, 0);
+  assert.equal(game.phase, "intermission");
+});
+
 test("no tag through a wall: past the line the survivor is safe", () => {
   const { game } = startGame();
   /* Le survivant est à 1.6 bloc du chasseur, mais DÉJÀ passé la ligne
