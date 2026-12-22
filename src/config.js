@@ -40,22 +40,19 @@ const VALLEY_ARENA = {
   lineB: 37,
 
   /* Blocs "Invisible Solid" posés sur les deux murs par le propriétaire :
-   * ils bloquent TOUT le monde. Chaque entrée est un rect accordé via
+   * ils bloquent TOUT le monde. Positions FIXES données par le
+   * propriétaire (une seule map pour l'instant) : pas de détection, le
+   * décor ne bouge pas. Chaque entrée est un rect accordé via
    * `setWalkThroughRect` (deux appels, voir src/game/walls.js) —
    * survivants : les DEUX murs ; chasseurs : le seul mur de la zone de
    * départ de la manche courante (lineA en manche 1, lineB ensuite —
    * inverse à chaque manche), jamais celui de l'arrivée (ils n'entrent
-   * pas dans la zone d'arrivée). Seuls les blocs "Invisible Solid" seront
-   * couverts (les blocs réguliers restent solides, voir
-   * walls.resolveArena).
-   * Bloc n entier = [n, n+1] ; les bornes couvrent le mur entier
-   * (x 65..94, y 33..38, épaisseur 1) avec une marge d'air inoffensive.
-   * Ces bornes servent de GRILLE DE DÉPART : `walls.resolveArena` les
-   * prolonge automatiquement le long des blocs réellement posés (détection
-   * via `getBlock`), et les lignes / flèches suivent la largeur trouvée. */
+   * pas dans la zone d'arrivée).
+   * Bloc n entier = [n, n+1] : les murs vont de x 65 à x 118 (bornes
+   * 65..119), y 33..38 (bornes 33..39), épaisseur 1. */
   wallRects: [
-    { pos1: [65, 33, 37], pos2: [95, 39, 38] }, /* mur sud  (z = 37) */
-    { pos1: [65, 33, 90], pos2: [95, 39, 91] }, /* mur nord (z = 90) */
+    { pos1: [65, 33, 37], pos2: [119, 39, 38] }, /* mur sud  (z = 37) */
+    { pos1: [65, 33, 90], pos2: [119, 39, 91] }, /* mur nord (z = 90) */
   ],
 
   /* Lignes de téléport : on étale les joueurs dessus, centrés et sans
@@ -130,6 +127,10 @@ export const RULES = {
    * la cible à cette distance est convertie (portée melee de Bloxd,
    * ~4 blocs) — au-delà, le clic ne convertit pas. */
   attackReach: 4,
+
+  /* Vitesse des chasseurs en course (`speedMultiplier`) : 10 % de
+   * moins que les survivants, qui gardent 1. */
+  hunterSpeed: 0.9,
 
   /* Temps d'attente au spawn entre deux parties (le temps d'acheter un
    * skin ou une arme au shop). */

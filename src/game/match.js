@@ -270,9 +270,8 @@ export function onTick() {
     (state.forceStart || now >= state.intermissionEndsAt);
   if (startingNow) maps.resolveNext(players, Math.random);
 
-  /* Arène résolue sur les blocs "Invisible Solid" réellement posés :
-   * la largeur suit le décor (voir walls.resolveArena). */
-  const arena = walls.resolveArena(maps.currentArena());
+  /* Arène = la map votée : positions fixes, rien à détecter. */
+  const arena = maps.currentArena();
   const positions = snapshot(players);
   const hits = pendingHits.splice(0, pendingHits.length);
   const events = step(state, { now, players, positions, random: Math.random, arena, hits });
@@ -325,10 +324,15 @@ function sweepInventory(state, players, now) {
  * ------------------------------------------------------------------ */
 
 /* Joueurs dont la vitesse est à 0. Le gel ne déplace personne : on
- * coupe `speedMultiplier` à 0, puis on remet 1 dès que la manche
- * repart. Pendant la tentative hero, le hero et les chasseurs courent,
- * les autres survivants restent à l'arrêt. */
+ * coupe `speedMultiplier` à 0, puis on rend la vitesse de course dès
+ * que la manche repart — `RULES.hunterSpeed` (0,9) pour un chasseur,
+ * 1 pour les autres. Pendant la tentative hero, le hero et les
+ * chasseurs courent, les autres survivants restent à l'arrêt. */
 const frozen = new Set();
+/* Dernière vitesse appliquée par joueur (id -> `speedMultiplier`) :
+ * on ne réécrit l'option que quand elle change — y compris quand un
+ * rôle bascule en cours de route (converti, promu). */
+const speeds = new Map();
 
 function updateFreeze(state, players) {
   const choice = state.choice;
@@ -342,14 +346,25 @@ function updateFreeze(state, players) {
   }
   for (const id of [...frozen]) {
     if (want.has(id)) continue;
-    setSpeed(id, 1);
     frozen.delete(id);
   }
   for (const id of want) {
     if (frozen.has(id)) continue;
-    setSpeed(id, 0);
     frozen.add(id);
   }
+  for (const id of players) {
+    const wanted = wantedSpeed(state, id);
+    if (speeds.get(id) === wanted) continue;
+    setSpeed(id, wanted);
+    speeds.set(id, wanted);
+  }
+}
+
+/** Vitesse voulue d'un joueur en ligne : 0 s'il est gelé, sinon la
+ * vitesse de course de son rôle (chasseur ralenti de 10 %). */
+function wantedSpeed(state, id) {
+  if (frozen.has(id)) return 0;
+  return state.roles[id] === "hunter" ? RULES.hunterSpeed : 1;
 }
 
 function setSpeed(id, value) {
@@ -402,6 +417,8 @@ export function onPlayerLeave(playerId) {
   skins.forget(playerId);
   score.forget(playerId);
   combat.forget(playerId);
+  /* La vitesse repart de zéro à son retour (option du client propre). */
+  speeds.delete(playerId);
   /* Les votes ont changé : le shop des autres se recalcule. */
   shop.renderAll(ensureGame().phase);
 }
@@ -549,28 +566,13 @@ function applyLegDone(state, event) {
       COLOURS.soft,
     ),
   ]);
-  /* Redétecter la zone des "Invisible Solid" à chaque manche : le
-   * propriétaire a pu poser ou casser des blocs depuis le départ. Les
-   * anciens rects sont révoqués (les exemptions s'accumulent par rect),
-   * puis les nouveaux sont accordés avec la zone recalculée. */
-  walls.invalidate();
-  const arena = walls.resolveArena(maps.currentArena());
-  if (arena !== state.arena) {
-    for (const id of Object.keys(state.roles)) {
-      const role = state.roles[id];
-      if (role !== "hunter" && role !== "runner") continue;
-      walls.revoke(id, state.arena);
-      /* Les chasseurs sont réaccordés juste après, à chaque manche :
-       * leur mur de départ inverse (cf. ci-dessous). */
-      if (role === "runner") walls.grant(id, arena);
-    }
-    state.arena = arena;
-  }
-  /* Le mur traversable du chasseur INVERSE à chaque manche : les
-   * survivants repartent de l'autre côté (targetIsB a basculé avant
-   * l'événement), donc chaque chasseur reçoit le mur de départ de la
-   * nouvelle manche — grantHunter remet les deux types, pas de
-   * révocation nécessaire. */
+  /* Positions fixes : rien à redétecter, les rects des survivants ne
+   * bougent pas d'une manche à l'autre. Le mur traversable du
+   * chasseur INVERSE en revanche à chaque manche : les survivants
+   * repartent de l'autre côté (targetIsB a basculé avant l'événement),
+   * donc chaque chasseur reçoit le mur de départ de la nouvelle
+   * manche — grantHunter remet les deux types, pas de révocation
+   * nécessaire. */
   for (const id of Object.keys(state.roles)) {
     if (state.roles[id] !== "hunter") continue;
     walls.grantHunter(id, state.arena, startLine(state, state.arena));
@@ -604,11 +606,9 @@ function applyPromoted(state, event) {
 }
 
 function applyEnd(state, event, players) {
-  /* Fin de partie : le shop revient (vote pour la prochaine map), et
-   * les murs seront redétectés (le décor a pu changer). */
+  /* Fin de partie : le shop revient (vote pour la prochaine map). */
   shop.setPhase("intermission");
   shop.renderAll("intermission");
-  walls.invalidate();
 
   if (event.winner === "hunters") {
     hud.announce([
