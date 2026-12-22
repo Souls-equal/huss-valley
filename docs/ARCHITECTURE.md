@@ -43,7 +43,9 @@ src/worldCode.js     callbacks Bloxd (tick, onPlayerJoin, onPlayerLeave,
 
 `src/core/` n'appelle jamais `api` : il reçoit un instantané
 (`{ now, players, positions, random, arena, hits }`) — l'**arène** vient du
-vote des joueurs, `hits` porte les coups portés `[{ from, to }]` — et
+vote des joueurs, `hits` reste le canal des coups portés `[{ from, to }]`
+mais le jeu n'y met plus rien (tous les dégâts entre joueurs renvoient
+`"preventDamage"`) — et
 renvoie une liste d'**événements**. `src/game/` transforme ces événements en
 appels API. C'est cette frontière qui permet de tester toute la logique sans
 ouvrir le jeu.
@@ -74,12 +76,13 @@ running, à chaque tick (20/s) :
     0b. choix      : pendant la tentative hero, seuls le hero compte
                      aux traversées et seul il est attrapable ; les
                      autres survivants restent à l'arrêt (vitesse 0)
-    1. coups       : seul un coup Hunter > Runner est accepté (1 dégât,
-                     sinon "preventDamage") et mis en file (ctx.hits) :
-                     il convertit — mêmes règles de zone que la
-                     distance, un seul attrapage par tick
-    2. touchers    : distance 3D ≤ 2.2, tant que PERSONNE n'a passé
-                     la ligne cible (passé la ligne : sécurité)
+    1. coups       : TOUS les dégâts entre joueurs renvoient
+                     "preventDamage" — plus aucun hit en file, les
+                     coups d'épée ne convertissent jamais
+    2. touchers    : distance 3D ≤ 2.2 (la seule capture), tant que
+                     PERSONNE n'a passé la ligne cible (passé la
+                     ligne : sécurité) — un dash rend invincible
+                     0,5 s
     3. traversées  : le côté observé change -> franchissement du mur
     4. manche finie (tous les survivants ont traversé) :
          repositionnement (survivants -> ligne du côté d'arrivée,
@@ -119,19 +122,24 @@ posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
    l'attribution des rôles (`start`, `caught`, `promoted`), retiré à la
    fin (`end`). Les rects (`wallRects`) vivent dans `src/config.js`.
 2. **Détection de la largeur** — ces bornes sont une **grille de
-   départ** : à chaque tick, `walls.resolveArena` prolonge la zone le
-   long des blocs « Invisible Solid » réellement posés (`getBlock`),
-   dans les quatre directions (garde-fous de nombre de blocs), puis
-   reconstruit les rects **par rangées** : seuls les blocs « Invisible
-   Solid » sont couverts — un bloc régulier pris dedans scinde la
-   rangée et reste solide (impossible de sortir du terrain). Les lignes
-   de téléport comme les flèches suivent la largeur détectée —
-   les insets réglés à la main sont conservés. Aucun bloc trouvé →
-   l'arène de config est renvoyée inchangée. La détection est reprise
-   après chaque fin de partie (`walls.invalidate`).
-3. **Attaque** — un toucher, qu'il vienne de la distance **ou d'un coup
-   porté**, n'a lieu que si **ni le chasseur ni le survivant n'a passé la
-   ligne cible** (le plan du mur visé) :
+   départ** : `walls.resolveArena` prolonge la zone le long des blocs
+   « Invisible Solid » réellement posés (`getBlock`) **et raccourcit la
+   zone d'un bloc** quand un bloc n'est plus « Invisible Solid » (posé
+   avant le premier tick ou cassé en cours de route), dans les quatre
+   directions (garde-fous de nombre de blocs), puis reconstruit les
+   rects **par rangées** : seuls les blocs « Invisible Solid » sont
+   couverts — un bloc régulier pris dedans scinde la rangée et reste
+   solide (impossible de sortir du terrain). Les lignes de téléport
+   comme les flèches suivent la largeur détectée — les insets réglés à
+   la main sont conservés. Aucun bloc trouvé → l'arène de config est
+   renvoyée inchangée. Le scan se relance **à chaque manche**
+   (`applyLegDone` : `walls.invalidate` + révocation des anciens rects
+   + réaccord des nouveaux pour chaque joueur) et après chaque fin de
+   partie.
+3. **Attaque** — un toucher **à distance** (la seule forme de capture :
+   tous les dégâts entre joueurs sont bloqués au callback) n'a lieu que
+   si **ni le chasseur ni le survivant n'a passé la ligne cible** (le
+   plan du mur visé) :
    - côté de la ligne cible (terrain + zone de départ) : attaque libre —
      les chasseurs y entrent et y chassent ;
    - au-delà de la ligne (zone d'arrivée) : plus personne n'atteint
@@ -209,19 +217,15 @@ et les annonce joueur par joueur.
 ## 8. Les coups portés et les armes cosmétiques
 
 **Coups portés** — le callback Bloxd `onPlayerDamagingOtherPlayer`
-(`src/worldCode.js`) ne décide rien : il délègue à `match.onDamage`, qui
-n'accepte que **Hunter > Runner** (déjà en partie) : retour `1`,
-dégâts plafonnés à 1, couple `{ from, to }` mis en file d'attente.
-**Tout autre sens** (survivant sur chasseur, chasseur sur chasseur, hors
-partie) renvoie `"preventDamage"` et ne met rien en file. Le tick
-suivant, la file est vidée dans `ctx.hits` et le moteur applique
-**les mêmes règles de zone que le toucher par distance** : seul un
-chasseur convertit un survivant, les positions des deux sont requises,
-passé la ligne cible personne n'atteint personne, et la déduplication
-partagée (`alreadyCaught`) garantit **un seul attrapage par tick** même
-si le coup et la distance touchent ensemble. Hors partie, la file est
-vidée dans une intermission qui l'ignore : le coup est reporté, jamais
-converti.
+(`src/worldCode.js`) délègue à `match.onDamage`, qui renvoie
+**toujours** `"preventDamage"` : **aucun dégât entre joueurs ne passe**,
+dans aucun sens (survivant sur chasseur, chasseur sur survivant, chasseur
+sur chasseur, hors partie). Rien n'est mis en file : la capture se fait
+**uniquement à distance** — le toucher de 2.2 blocs du moteur, avec ses
+règles de zone (positions requises, passé la ligne cible personne
+n'atteint personne, un seul attrapage par runner et par tick). Le canal
+`ctx.hits` du moteur reste supporté (mêmes règles de zone, testé pur)
+mais le jeu n'y écrit plus rien.
 
 **Armes cosmétiques** — `src/game/combat.js` équipe les chasseurs à
 chaque prise de rôle (départ `start`, conversion `caught`, relais
@@ -260,8 +264,11 @@ direction du regard, `-10` en y), son effet de particules `z-particle`
 **avant** l'exécution ; un clic pendant la recharge envoie au joueur
 seul `sendFlyingMiddleMessage(id, [{str:"Huss", color #E2CE73},
 {str:" not ready"}, {str:" Ns", color #E2CE73}], 100, 1000)` — `N`
-étant les **secondes restantes** (`Math.ceil`). Nouveau callback :
-`onPlayerClick`.
+étant les **secondes restantes** (`Math.ceil`). Chaque dash réussi met
+aussi `state.dashInvincibleUntil[id] = now + RULES.dashInvincibleMs`
+(0,5 s) : le toucher du moteur **ignore ce survivant** tant que
+l'invincibilité n'est pas écoulée — il est invincible **à la
+capture**. Nouveau callback : `onPlayerClick`.
 
 ## 9. Le choix Hero / Chicken entre deux manches
 
@@ -295,8 +302,8 @@ moteur (voir aussi README) :
    `RULES.heroAttemptMs`) :
    - les autres survivants restent à l'arrêt (vitesse 0) : seuls le
      hero et les chasseurs courent ;
-   - seules ses traversées comptent, seul il peut être attrapé (distance
-     **et** coups portés) ;
+   - seules ses traversées comptent, seul il peut être attrapé (**à
+     distance uniquement**) ;
    - s'il franchit la ligne : `heroCross` → **+25 Score directs**
      (`SCORE.heroCross`), libération du pack, puis **le reste doit
      traverser** (la manche ne se termine que quand tous ont traversé) ;

@@ -151,6 +151,10 @@ export const RULES = {
    * Recharge de 2 s par joueur. */
   dashCooldownMs: 2_000,
 
+  /* Juste après un dash, le survivant est invincible à la capture
+   * (aucun toucher ne le convertit) pendant ce délai. */
+  dashInvincibleMs: 500,
+
   /* Balayage de l'inventaire : les objets étrangers (ramassés, laissés
    * par le décor) sont purgés très souvent, l'arme du chasseur
    * remise aussitôt. */

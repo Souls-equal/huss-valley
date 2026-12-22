@@ -71,8 +71,8 @@ onPlayerClick = (playerId, wasAltClick, x, y, z) => {
   }
 };
 
-/* Coup porté entre deux joueurs : seuls les dégâts Hunter > Runner
- * passent (tout autre sens est bloqué, retour "preventDamage"). */
+/* Coup porté entre deux joueurs : TOUS les dégâts sont bloqués
+ * (retour "preventDamage") — la capture se fait à distance. */
 onPlayerDamagingOtherPlayer = (attackingPlayer, damagedPlayer) => {
   try {
     return onDamage(attackingPlayer, damagedPlayer);

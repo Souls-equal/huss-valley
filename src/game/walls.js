@@ -10,12 +10,14 @@
  * Accordé à l'attribution des rôles, retiré à la fin de la partie. Les
  * bornes de `src/config.js` (`wallRects`) servent de GRILLE DE DÉPART :
  * `resolveArena` les prolonge automatiquement le long des blocs
- * "Invisible Solid" réellement posés (`getBlock`), et les lignes de
- * téléport / flèches suivent la largeur détectée. Les rects construits
- * ne couvrent QUE des blocs "Invisible Solid" : un bloc régulier pris
- * dedans scinde le rect et reste solide (pas de sortie du terrain).
- * Rien trouvé (décor non posé) → l'arène de config telle quelle.
- * Redétecté après chaque fin de partie.
+ * "Invisible Solid" réellement posés (`getBlock`) — et **raccourcit la
+ * zone d'un bloc** quand un bloc n'est plus "Invisible Solid" —, et les
+ * lignes de téléport / flèches suivent la largeur détectée. Les rects
+ * construits ne couvrent QUE des blocs "Invisible Solid" : un bloc
+ * régulier pris dedans scinde le rect et reste solide (pas de sortie du
+ * terrain). Rien trouvé (décor non posé) → l'arène de config telle
+ * quelle. Redétecté **à chaque manche** (`applyLegDone` révoque les
+ * anciens rects puis réaccorde les nouveaux) et à chaque fin de partie.
  */
 
 import { hasApi, reportError } from "../utils/safe.js";
