@@ -45,29 +45,14 @@ function tag(playerId, role) {
  * Coups portés (`onPlayerDamagingOtherPlayer`)
  * ------------------------------------------------------------------ */
 
-/* File des hits reçus du callback de dégats, vidée à chaque tick vers le
- * moteur (`ctx.hits`) : la décision (conversion ou non) reste dans
- * `core/engine.js`, avec les mêmes règles de zone que le toucher par
- * distance. */
-const pendingHits = [];
-
 /**
- * Un joueur frappe un autre. N'accepte que **Hunter > Runner** (retour
- * `1`, dégâts plafonnés à 1 : le hit sert à CONVERTIR, pas à tuer) ;
- * tout autre sens renvoie `"preventDamage"`. Appelé par le callback
- * Bloxd, hors tick.
+ * Un joueur frappe un autre : **tous** les dégâts entre joueurs sont
+ * bloqués (retour `"preventDamage"`). La capture se fait uniquement à
+ * distance (le toucher de 2.2 blocs, `core/engine.js`). Appelé par le
+ * callback Bloxd, hors tick.
  */
-export function onDamage(attackingPlayer, damagedPlayer) {
-  /* Seuls les dégâts Hunter > Runner passent : aucun autre sens
-   * (runner contre hunter, chasseur contre chasseur, hors partie…). */
-  const state = ensureGame();
-  if (state.roles[attackingPlayer] !== "hunter" || state.roles[damagedPlayer] !== "runner") {
-    return "preventDamage";
-  }
-  if (attackingPlayer !== damagedPlayer) {
-    pendingHits.push({ from: attackingPlayer, to: damagedPlayer });
-  }
-  return 1;
+export function onDamage() {
+  return "preventDamage";
 }
 
 /* ------------------------------------------------------------------ *
@@ -96,6 +81,8 @@ export function onPlayerClick(id) {
     return;
   }
   state.dashAt[id] = now + RULES.dashCooldownMs;
+  /* Invincible à la capture pendant `dashInvincibleMs`. */
+  state.dashInvincibleUntil[id] = now + RULES.dashInvincibleMs;
 
   let dir = api.getPlayerFacingInfo(id).dir
   api.applyImpulse(id, dir[0]*22, -10, dir[2]*22)
@@ -259,8 +246,7 @@ export function onTick() {
    * la largeur suit le décor (voir walls.resolveArena). */
   const arena = walls.resolveArena(maps.currentArena());
   const positions = snapshot(players);
-  const hits = pendingHits.splice(0, pendingHits.length);
-  const events = step(state, { now, players, positions, random: Math.random, arena, hits });
+  const events = step(state, { now, players, positions, random: Math.random, arena });
   for (const event of events) applyEvent(state, event, players);
 
   /* Immobilisation : gel avant le choix, puis (pendant la tentative
@@ -524,6 +510,22 @@ function applyLegDone(state, event) {
       COLOURS.soft,
     ),
   ]);
+  /* Redétecter la zone des "Invisible Solid" à chaque manche : le
+   * propriétaire a pu poser ou casser des blocs depuis le départ. Les
+   * anciens rects sont révoqués (les exemptions s'accumulent par rect),
+   * puis les nouveaux sont accordés avec la zone recalculée. */
+  walls.invalidate();
+  const arena = walls.resolveArena(maps.currentArena());
+  if (arena !== state.arena) {
+    for (const id of Object.keys(state.roles)) {
+      const role = state.roles[id];
+      if (role !== "hunter" && role !== "runner") continue;
+      walls.revoke(id, state.arena);
+      if (role === "hunter") walls.grantHunter(id, arena);
+      else walls.grant(id, arena);
+    }
+    state.arena = arena;
+  }
   /* Replacer tout le monde pour la nouvelle manche : survivants sur la
    * ligne du côté d'où ils viennent, chasseurs (y compris les nouveaux)
    * sur leur ligne. */

@@ -5,8 +5,9 @@
  *   intermission (30 s au spawn)
  *     -> départ : 1 chasseur au hasard, tous les autres survivants
  *     -> les survivants doivent atteindre l'autre ligne ; un toucher
- *        (distance OU coup porté, cf. ctx.hits) les convertit
- *        immédiatement en chasseur (ils chassent dès ce tick)
+ *        À DISTANCE les convertit immédiatement en chasseur (tous les
+ *        dégâts entre joueurs sont bloqués au callback ; le dash rend
+ *        invincible à la capture pendant 0,5 s)
  *     -> quand TOUS les survivants ont traversé : repositionnement sur la
  *        ligne du côté d'arrivée, nouvelle manche dans l'autre sens, les
  *        chasseurs (y compris les fraîchement attrapés) se re-lignent
@@ -121,6 +122,9 @@ export function createGame(now) {
     /* Esquive des survivants (`match.onPlayerClick`) : horodatage de
      * fin de recharge par joueur (id -> timestamp). */
     dashAt: {},
+    /* Juste après un dash : fin de l'invincibilité à la capture
+     * (id -> timestamp) — le toucher l'ignore tant que non écoulée. */
+    dashInvincibleUntil: {},
     /* Dernier survivant tiré pour le choix Hero / Chicken : on ne reprend
      * jamais deux fois de suite la même personne (tant qu'il y en a
      * d'autres). */
@@ -277,8 +281,9 @@ function repositionHunters(game, players, arena) {
  *
  * @param game   état muté en place
  * @param ctx    { now, players, positions, random, arena, hits }
- *               `hits` : coups portés [{ from, to }] du callback de
- *               dégâts, même règles de conversion que la distance
+ *               `hits` : coups portés [{ from, to }] — canal gardé par
+ *               le moteur, mais le jeu n'en envoie plus (tous les
+ *               dégâts entre joueurs renvoient "preventDamage")
  * @returns      liste d'événements à appliquer par la couche api
  */
 export function step(game, ctx) {
@@ -436,9 +441,10 @@ function stepRunning(game, ctx, events) {
   const caught = [];
   const alreadyCaught = new Set();
 
-  /* 1a. Coups portés (`onPlayerDamagingOtherPlayer` -> ctx.hits) : le
-   * hit PRouve le contact (épée ou main nue), pas besoin de distance —
-   * mais les règles de zone restent les mêmes, et seul un chasseur
+  /* 1a. Coups portés (ctx.hits) : le jeu n'en file plus — tous les
+   * dégâts entre joueurs renvoient "preventDamage" au callback, la
+   * capture ne se fait qu'à distance (1b). Le moteur garde la règle au
+   * cas où un hit arriverait : mêmes règles de zone, seul un chasseur
    * convertit un survivant. */
   for (const hit of ctx.hits || []) {
     const attackerId = hit.from;
@@ -462,6 +468,8 @@ function stepRunning(game, ctx, events) {
     for (const runnerId of runners) {
       if (heroId && runnerId !== heroId) continue; // les autres attendent
       if (alreadyCaught.has(runnerId)) continue;
+      /* Invincible après un dash (0,5 s) : le toucher l'ignore. */
+      if ((game.dashInvincibleUntil[runnerId] || 0) > ctx.now) continue;
       const runnerPos = positions[runnerId];
       if (!runnerPos || pastGoal(runnerPos)) continue;
       if (distanceSq(hunterPos, runnerPos) <= radiusSq) {

@@ -11,12 +11,12 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   quand **tous** ont traversé, ils sont repositionnés sur la ligne du côté
   d'arrivée et **une nouvelle manche** commence dans l'autre sens, avec les
   attrapés de la manche précédente comme chasseurs.
-- Un chasseur qui **touche** un survivant — à distance (2.2 blocs) ou
-  d'un **coup porté** (épée ou main nue, dégâts toujours plafonnés à 1) —
-  le convertit **immédiatement** en chasseur (infection) : il chasse dès
-  ce tick, pendant la manche. **Seuls les dégâts Hunter > Runner sont
-  autorisés** : tout autre sens (survivant sur chasseur, chasseur sur
-  chasseur, hors partie) est **bloqué** (`return "preventDamage"`).
+- Un chasseur qui **touche** un survivant **à distance** (2.2 blocs) le
+  convertit **immédiatement** en chasseur (infection) : il chasse dès
+  ce tick, pendant la manche. **Tous les dégâts entre joueurs sont
+  bloqués** (`onPlayerDamagingOtherPlayer` → `return "preventDamage"`
+  dans tous les sens) : les coups d'épée ne convertissent pas, la
+  capture se fait **uniquement à distance**.
 - **Les chasseurs sont libres** : ils entrent dans la zone de départ des
   survivants dès le lâcher. En revanche, passé la **ligne cible** (zone
   d'arrivée), le survivant est en sécurité : plus personne n'atteint
@@ -48,7 +48,8 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
   `-10` en y, nuage de particules `z-particle` derrière le joueur et
   animation de **genou glissé**. **2 s de recharge** (le message volant
   affiche les secondes restantes) ; les chasseurs
-  et les joueurs gelés (attente du choix) ne dashent pas.
+  et les joueurs gelés (attente du choix) ne dashent pas. Un dash rend
+  **invincible à la capture pendant 0,5 s**.
 - **Inventaire tenu propre** : les objets étrangers (ramassés, laissés
   par le décor) sont **purgés toutes les secondes** — l'arme du chasseur
   est remise aussitôt — et **aucun drop d'objet n'est possible**.
@@ -83,8 +84,10 @@ mur de l'arrivée (sud) reste solide pour lui : il entre décourager ceux
 qui attendraient, sans jamais franchir la ligne cible. Les bornes des
 deux rects vivent dans `src/config.js` (`wallRects`) : elles servent de
 grille de départ, et le code **détecte tout seul** les blocs « Invisible
-Solid » posés (`getBlock`) pour prolonger la zone — si le décor s'étend,
-la largeur (lignes de traversée et flèches comprises) suit automatiquement.
+Solid » posés (`getBlock`) pour **prolonger ou raccourcir la zone d'un
+bloc** — si le décor change, la largeur (lignes de traversée et flèches
+comprises) suit automatiquement. Le recalcul a lieu **à chaque manche**
+(ainsi qu'au début et à la fin de chaque partie).
 **Seuls les blocs « Invisible Solid » sont couverts** : un bloc régulier
 pris dedans scinde le rect et reste solide — pas de sortie du terrain.
 Rien de posé → bornes de config telles quelles.
@@ -155,13 +158,14 @@ npm run watch   # reconstruction automatique
 - **Fin de partie** : uniquement quand **tous** les survivants sont
   capturés. Aucune limite de temps, aucune victoire par traversées. Si le
   lobby reste sans aucun chasseur, un survivant est promu dans la foulée.
-- **Toucher** : distance 3D ≤ `2.2` blocs **ou coup porté**
-  (`onPlayerDamagingOtherPlayer` : **seul Hunter > Runner** est accepté,
-  avec 1 dégât — tout autre sens renvoie `"preventDamage"`),
-  autorisé **tant que ni le chasseur ni le survivant n'a passé la ligne
-  cible**. Passé la ligne (zone d'arrivée) : plus personne n'atteint
-  personne — le mur reste une barrière d'attaque des deux côtés. Seul un
-  chasseur convertit un survivant, jamais l'inverse.
+- **Toucher** : **distance 3D ≤ `2.2` blocs uniquement** — tous les
+  dégâts entre joueurs sont bloqués (`onPlayerDamagingOtherPlayer`
+  renvoie **toujours** `"preventDamage"`, les coups d'épée ne
+  convertissent pas), autorisé **tant que ni le chasseur ni le
+  survivant n'a passé la ligne cible**. Passé la ligne (zone
+  d'arrivée) : plus personne n'atteint personne — le mur reste une
+  barrière d'attaque des deux côtés. Seul un chasseur convertit un
+  survivant, jamais l'inverse.
 - **Visée** : chaque joueur reçoit `canAttack = true` à sa connexion
   (réglage vu par tous, valable aussi pour les futurs arrivants) : sans
   lui, la visée ne se pose même pas sur un autre joueur.
@@ -185,12 +189,14 @@ npm run watch   # reconstruction automatique
   suivi des **secondes restantes**
   (`sendFlyingMiddleMessage`, or `#E2CE73`, 1 s). Seuls les
   **survivants non gelés** dashent — le hero peut pendant sa tentative,
-  les chasseurs jamais.
+  les chasseurs jamais. Un dash rend **invincible à la capture pendant
+  0,5 s** (`RULES.dashInvincibleMs`) : le toucher l'ignore.
 - **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;
   le survivant reçoit les **deux** `setWalkThroughRect`, le chasseur
   **seulement celui de la zone de départ** (jamais celui de l'arrivée) —
   accordés au départ, ajustés à la conversion et à la promotion,
-  retirés à la fin de partie.
+  retirés à la fin de partie. La zone est **redétectée à chaque manche**
+  (les anciens rects sont révoqués, les nouveaux accordés).
 - **Inventaire** : un balayage **toutes les secondes** purge les objets
   étrangers de chaque joueur et **remet l'arme du chasseur** juste après ;
   `onPlayerDropItem` renvoie toujours `"preventDrop"` — aucun objet ne

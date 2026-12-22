@@ -599,11 +599,11 @@ test("a bought nametag background colours the name from the next match", () => {
   assert.equal(world.nametag("p2").backgroundColor, undefined);
 });
 
-test("a melee converts a runner anywhere, only for a hunter, only in a match", () => {
+test("melee damage is always prevented; only a distance touch converts", () => {
   const world = readyWorld(["p1", "p2"]);
 
-  /* Hors partie : aucun rôle -> le coup est bloqué (preventDamage),
-   * rien ne se convertit. */
+  /* Hors partie comme en partie : le callback renvoie toujours
+   * "preventDamage" — aucun coup ne passe. */
   assert.equal(
     world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, { name: "Fist" }),
     "preventDamage",
@@ -611,56 +611,24 @@ test("a melee converts a runner anywhere, only for a hunter, only in a match", (
   world.tick(1);
   assert.doesNotMatch(world.chat(), /was caught/);
 
-  /* En partie (p1 chasseur) : 28 blocs les séparent — la distance ne
-   * toucherait pas, le coup convertit. */
+  /* En partie (p1 chasseur) : 28 blocs les séparent — l'épée ne
+   * convertit pas, même pour Hunter > Runner. */
   world.setRandom(0.1);
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.lastMessageTo("p1"), /You are a HUNTER/);
-  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, { name: "Wood Sword" }), 1);
-  world.tick(1);
-  assert.match(world.chat(), /P2 was caught and is now a Hunter/);
-  assert.match(world.chat(), /The Hunters win/);
-
-  /* Partie suivante (p2 chasseur) : un coup du survivant sur le
-   * chasseur est bloqué (preventDamage), quelle que soit la distance. */
-  world.setRandom(0.9);
-  world.tick(THROUGH_INTERMISSION);
-  assert.match(world.lastMessageTo("p2"), /You are a HUNTER/);
-  let since = world.state.messages.length;
   assert.equal(
-    world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, null),
+    world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2", 10, { name: "Wood Sword" }),
     "preventDamage",
   );
   world.tick(1);
-  assert.equal(
-    world.state.messages.slice(since).filter((m) => /was caught/.test(m.text)).length,
-    0,
-    "le survivant ne convertit pas",
-  );
-  assert.equal(world.nametag("p1").subtitle[0].str, "RUNNER");
+  assert.doesNotMatch(world.chat(), /was caught/, "l'épée ne convertit pas");
+  assert.equal(world.nametag("p2").subtitle[0].str, "RUNNER");
 
-  /* Passé la ligne cible : zone d'arrivée, même un chasseur collé au
-   * corps-à-corps n'attrape pas — la traversée a lieu, pas la prise. */
-  world.movePlayer("p1", [80, 33, 36]);
-  since = world.state.messages.length;
-  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p2", "p1", 10, null), 1);
+  /* La capture reste possible : le toucher à distance (2.2 blocs)
+   * convertit le survivant sur-le-champ. */
+  world.movePlayer("p1", world.player("p2").pos.slice());
   world.tick(1);
-  const afterSafety = world.state.messages.slice(since);
-  assert.equal(afterSafety.filter((m) => /was caught/.test(m.text)).length, 0, "sécurité passé la ligne");
-  assert.ok(afterSafety.some((m) => /Crossing 1 complete/.test(m.text)), "la traversée a quand même lieu");
-
-  /* Gel + choix avant de reprendre (nouvelle manche). */
-  world.tick(THROUGH_CHOICE);
-
-  /* Coup ET toucher dans le même tick : un seul attrapage. */
-  world.movePlayer("p1", [80, 33, 65]);
-  const before = world.state.messages.length;
-  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p2", "p1", 10, null), 1);
-  world.tick(1);
-  const catches = world.state.messages
-    .slice(before)
-    .filter((m) => /was caught/.test(m.text));
-  assert.equal(catches.length, 1, "un seul attrapage par tick");
+  assert.match(world.chat(), /P2 was caught and is now a Hunter/);
   assert.match(world.chat(), /The Hunters win/);
 });
 
@@ -955,6 +923,24 @@ test("hunters and frozen runners cannot dash", () => {
   assert.equal(world.impulses().length, 1, "le survivant dash");
 });
 
+test("a dash makes the runner untouchable for half a second", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(THROUGH_INTERMISSION); // random 0.5 -> p1 survivant, p2 chasseur
+
+  world.click("p1", world.player("p1").pos[0], world.player("p1").pos[1], world.player("p1").pos[2] - 10);
+  assert.equal(world.impulses().length, 1, "dash déclenché");
+
+  /* Le chasseur se plaque sur le survivant pendant l'invincibilité. */
+  world.movePlayer("p2", world.player("p1").pos.slice());
+  world.tick(2); // 100 ms < 500 ms
+  assert.doesNotMatch(world.chat(), /was caught/, "invincible pendant le dash");
+  assert.equal(world.nametag("p1").subtitle[0].str, "RUNNER");
+
+  /* 500 ms écoulées : le toucher reprend. */
+  world.tick(10); // 600 ms au total
+  assert.match(world.chat(), /P1 was caught and is now a Hunter/);
+});
+
 /* ------------------------------------------------------------------ *
  * Murs traversables et relais du chasseur
  * ------------------------------------------------------------------ */
@@ -1017,6 +1003,48 @@ test("the walk-through zone follows the Invisible Solid walls", () => {
   assert.equal(world.player("p1").pos[0], 85.5, "centré sur 66.5..104.5");
   assert.equal(world.arrow("p1").position[0], 85, "flèche recentrée");
   assert.deepEqual(world.state.logs, [], "détection sans erreur");
+});
+
+test("the Invisible Solid zone is redetected every leg: one block shorter", () => {
+  const world = readyWorld(["p1", "p2"]);
+  /* Le mur complet est posé avant le premier tick : zone 65..105. */
+  for (let x = 65; x <= 104; x++) {
+    for (let y = 33; y <= 38; y++) {
+      world.setBlock(x, y, 37, "Invisible Solid");
+      world.setBlock(x, y, 90, "Invisible Solid");
+    }
+  }
+  world.tick(THROUGH_INTERMISSION); // détection au départ
+
+  /* Le propriétaire casse le dernier bloc du mur sud (x = 104). */
+  for (let y = 33; y <= 38; y++) {
+    world.setBlock(104, y, 37, "Stone");
+  }
+
+  /* Traversée -> manche suivante -> la zone est recalculée. */
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  assert.match(world.chat(), /Crossing 1 complete/);
+
+  /* Le rect du mur sud s'est raccourci d'un bloc (105 -> 104), le nord
+   * reste entier, et l'ancien rect est bien révoqué. */
+  const south = world
+    .walkThroughCalls("p1")
+    .filter((entry) => entry.type === 1 && entry.pos1[2] === 37)
+    .pop();
+  assert.deepEqual(south.pos2, [104, 39, 38], "mur sud raccourci d'un bloc");
+  const north = world
+    .walkThroughCalls("p1")
+    .filter((entry) => entry.type === 1 && entry.pos1[2] === 90)
+    .pop();
+  assert.deepEqual(north.pos2, [105, 39, 91], "mur nord inchangé");
+  assert.ok(
+    world
+      .walkThroughCalls("p1")
+      .some((entry) => entry.type === 2 && entry.pos1[2] === 37 && entry.pos2[0] === 105),
+    "l'ancien rect du mur sud est révoqué",
+  );
+  assert.deepEqual(world.state.logs, [], "redétection sans erreur");
 });
 
 test("if the hunter leaves mid-match, a runner takes over", () => {
@@ -1132,21 +1160,21 @@ test("players cannot drop items", () => {
   );
 });
 
-test("only hunter to runner damage is allowed", () => {
+test("every melee pairing returns preventDamage", () => {
   const world = readyWorld(["p1", "p2"]);
   world.setRandom(0.1); // -> p1 chasseur, p2 survivant
   world.tick(THROUGH_INTERMISSION);
 
-  /* Hunter > Runner : le seul passage autorisé (1 dégât). */
-  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2"), 1);
-  /* Tout autre sens est bloqué. */
+  /* Aucun sens n'est accepté, même Hunter > Runner en pleine partie. */
+  assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p2"), "preventDamage", "hunter -> runner");
   assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p2", "p1"), "preventDamage", "runner -> hunter");
   assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p1", "p1"), "preventDamage", "soi-même");
   assert.equal(world.callbacks.onPlayerDamagingOtherPlayer("p3", "p2"), "preventDamage", "hors ligne");
   assert.equal(world.callbacks.onPlayerDamagingOtherPlayer(null, "p2"), "preventDamage", "sans joueur");
 
-  /* Le coup autorisé est bien appliqué au tick suivant. */
+  /* Rien n'est mis en file : aucune conversion au tick suivant. */
   world.tick(2);
-  assert.match(world.chat(), /P2 was caught/);
+  assert.doesNotMatch(world.chat(), /was caught/);
+  assert.equal(world.nametag("p2").subtitle[0].str, "RUNNER");
   assert.deepEqual(world.state.logs, [], "dégâts sans erreur");
 });
