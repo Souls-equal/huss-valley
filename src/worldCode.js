@@ -62,10 +62,12 @@ onPlayerBoughtShopItem = (playerId, categoryKey, itemKey) => {
   }
 };
 
-/* Clic dans le monde : esquive des survivants (dash vers le clic). */
-onPlayerClick = (playerId, wasAltClick, x, y, z) => {
+/* Clic dans le monde : esquive des survivants (dash vers le clic) ;
+ * pour un chasseur, `targetEId` est l'entité cliquée (une cible à
+ * portée est convertie). */
+onPlayerClick = (playerId, wasAltClick, x, y, z, block, targetEId) => {
   try {
-    handleClick(playerId);
+    handleClick(playerId, targetEId);
   } catch (error) {
     reportError("onPlayerClick", error);
   }

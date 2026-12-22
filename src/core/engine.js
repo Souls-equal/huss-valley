@@ -5,9 +5,9 @@
  *   intermission (30 s au spawn)
  *     -> départ : 1 chasseur au hasard, tous les autres survivants
  *     -> les survivants doivent atteindre l'autre ligne ; un toucher
- *        À DISTANCE les convertit immédiatement en chasseur (tous les
- *        dégâts entre joueurs sont bloqués au callback ; le dash rend
- *        invincible à la capture pendant 0,5 s)
+ *        À DISTANCE ou le clic du chasseur à portée convertit le
+ *        survivant (tous les dégâts entre joueurs sont bloqués au
+ *        callback ; le dash rend invincible à la capture pendant 0,5 s)
  *     -> quand TOUS les survivants ont traversé : repositionnement sur la
  *        ligne du côté d'arrivée, nouvelle manche dans l'autre sens, les
  *        chasseurs (y compris les fraîchement attrapés) se re-lignent
@@ -441,11 +441,11 @@ function stepRunning(game, ctx, events) {
   const caught = [];
   const alreadyCaught = new Set();
 
-  /* 1a. Coups portés (ctx.hits) : le jeu n'en file plus — tous les
-   * dégâts entre joueurs renvoient "preventDamage" au callback, la
-   * capture ne se fait qu'à distance (1b). Le moteur garde la règle au
-   * cas où un hit arriverait : mêmes règles de zone, seul un chasseur
-   * convertit un survivant. */
+  /* 1a. Clics-attaques du chasseur (ctx.hits, file alimentée par
+   * match.onPlayerClick) : la cible est déjà à portée — le moteur
+   * applique les règles de zone, le hero seul pendant la tentative,
+   * l'invincibilité après dash, et un seul attrapage par tick. Tous
+   * les dégâts entre joueurs restent bloqués au callback. */
   for (const hit of ctx.hits || []) {
     const attackerId = hit.from;
     const targetId = hit.to;
@@ -453,6 +453,7 @@ function stepRunning(game, ctx, events) {
     if (game.roles[targetId] !== "runner") continue;
     if (heroId && targetId !== heroId) continue; // pendant la tentative : le hero seul
     if (alreadyCaught.has(targetId)) continue;
+    if ((game.dashInvincibleUntil[targetId] || 0) > ctx.now) continue; // dash : intouchable
     const attackerPos = positions[attackerId];
     const targetPos = positions[targetId];
     if (!attackerPos || !targetPos) continue; // chargement en cours

@@ -941,6 +941,51 @@ test("a dash makes the runner untouchable for half a second", () => {
   assert.match(world.chat(), /P1 was caught and is now a Hunter/);
 });
 
+test("a hunter catches by clicking a target within the attack reach", () => {
+  const world = readyWorld(["p1", "p2"]); // random 0.5 -> p1 survivant, p2 chasseur
+  world.tick(THROUGH_INTERMISSION);
+
+  /* Hors portée (28 blocs) : le clic du chasseur ne convertit pas. */
+  world.click("p2", 80, 33, 92, "p1");
+  world.tick(1);
+  assert.doesNotMatch(world.chat(), /was caught/, "clic hors portée ignoré");
+
+  /* À3 blocs : la portée du clic (4) dépasse le toucher (2.2) — le
+   * clic convertit là où le toucher n'atteindrait pas. */
+  const p1 = world.player("p1").pos;
+  world.movePlayer("p2", [p1[0], p1[1], p1[2] + 3]);
+  world.click("p2", p1[0], p1[1], p1[2], "p1");
+  world.tick(1);
+  assert.match(world.chat(), /P1 was caught and is now a Hunter/);
+  assert.match(world.chat(), /The Hunters win/);
+});
+
+test("the dash immunity also blocks the click-catch", () => {
+  const world = readyWorld(["p1", "p2"]); // random 0.5 -> p1 survivant, p2 chasseur
+  world.tick(THROUGH_INTERMISSION);
+
+  /* Le survivant dash en cliquant sur le chasseur : le clic d'un
+   * survivant est un dash, jamais une prise. */
+  const p1 = world.player("p1").pos;
+  world.movePlayer("p2", [p1[0], p1[1], p1[2] + 3]);
+  world.click("p1", p1[0], p1[1], p1[2], "p2");
+  assert.equal(world.impulses().length, 1, "dash déclenché même avec une cible");
+  world.tick(1);
+  assert.doesNotMatch(world.chat(), /was caught/, "un survivant n'attrape pas");
+
+  /* Le chasseur est à3 blocs : son clic est dans la portée, mais le
+   * dash rend le survivant invincible 0,5 s. */
+  world.click("p2", p1[0], p1[1], p1[2], "p1");
+  world.tick(2); // 100 ms < 500 ms
+  assert.doesNotMatch(world.chat(), /was caught/, "invincible après le dash");
+
+  /* Passé les 500 ms : le clic du chasseur convertit. */
+  world.tick(10); // 600 ms au total
+  world.click("p2", p1[0], p1[1], p1[2], "p1");
+  world.tick(1);
+  assert.match(world.chat(), /P1 was caught and is now a Hunter/);
+});
+
 /* ------------------------------------------------------------------ *
  * Murs traversables et relais du chasseur
  * ------------------------------------------------------------------ */
