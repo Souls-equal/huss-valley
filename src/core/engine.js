@@ -68,6 +68,13 @@ export function targetLine(game, arena) {
   return game.targetIsB ? arena.lineB : arena.lineA;
 }
 
+/** Ligne de départ de la manche courante (le côté d'où les survivants
+ * repartent) : l'inverse de la ligne cible. Sert au mur traversable
+ * du chasseur, qui inverse à chaque manche. */
+export function startLine(game, arena) {
+  return game.targetIsB ? arena.lineA : arena.lineB;
+}
+
 /**
  * Classement final : d'abord les traversées accomplies, puis les
  * attrapages, dans l'ordre des joueurs en cas d'égalité (tri stable).
@@ -125,6 +132,10 @@ export function createGame(now) {
     /* Juste après un dash : fin de l'invincibilité à la capture
      * (id -> timestamp) — le toucher l'ignore tant que non écoulée. */
     dashInvincibleUntil: {},
+    /* Sauvegarde déjà notifiée pour la fenêtre d'invincibilité
+     * courante (id -> timestamp notifié) : un seul message « Huss
+     * protected you! » par dash, le chasseur pouvant rester collé. */
+    savedNotified: {},
     /* Dernier survivant tiré pour le choix Hero / Chicken : on ne reprend
      * jamais deux fois de suite la même personne (tant qu'il y en a
      * d'autres). */
@@ -318,6 +329,16 @@ function stepIntermission(game, ctx, events) {
   }
 }
 
+/** Un survivant invincible vient d'échapper à une prise (touch ou
+ * clic) : événement `saved`, envoyé une seule fois par fenêtre
+ * d'invincibilité (le chasseur peut rester collé plusieurs ticks). */
+function notifySaved(game, ctx, events, runnerId) {
+  const until = game.dashInvincibleUntil[runnerId] || 0;
+  if (game.savedNotified[runnerId] === until) return;
+  game.savedNotified[runnerId] = until;
+  events.push({ type: "saved", runnerId });
+}
+
 function stepRunning(game, ctx, events) {
   const { now, players, positions, arena } = ctx;
 
@@ -453,11 +474,16 @@ function stepRunning(game, ctx, events) {
     if (game.roles[targetId] !== "runner") continue;
     if (heroId && targetId !== heroId) continue; // pendant la tentative : le hero seul
     if (alreadyCaught.has(targetId)) continue;
-    if ((game.dashInvincibleUntil[targetId] || 0) > ctx.now) continue; // dash : intouchable
     const attackerPos = positions[attackerId];
     const targetPos = positions[targetId];
     if (!attackerPos || !targetPos) continue; // chargement en cours
     if (pastGoal(attackerPos) || pastGoal(targetPos)) continue;
+    /* Invincible après un dash (0,5 s) : la prise échoue, mais le
+     * survivant est prévenu (une fois par fenêtre). */
+    if ((game.dashInvincibleUntil[targetId] || 0) > ctx.now) {
+      notifySaved(game, ctx, events, targetId);
+      continue;
+    }
     alreadyCaught.add(targetId);
     caught.push({ runnerId: targetId, hunterId: attackerId });
   }
@@ -469,11 +495,15 @@ function stepRunning(game, ctx, events) {
     for (const runnerId of runners) {
       if (heroId && runnerId !== heroId) continue; // les autres attendent
       if (alreadyCaught.has(runnerId)) continue;
-      /* Invincible après un dash (0,5 s) : le toucher l'ignore. */
-      if ((game.dashInvincibleUntil[runnerId] || 0) > ctx.now) continue;
       const runnerPos = positions[runnerId];
       if (!runnerPos || pastGoal(runnerPos)) continue;
       if (distanceSq(hunterPos, runnerPos) <= radiusSq) {
+        /* Invincible après un dash (0,5 s) : le toucher n'attrape
+         * pas, mais le survivant est prévenu (une fois par fenêtre). */
+        if ((game.dashInvincibleUntil[runnerId] || 0) > ctx.now) {
+          notifySaved(game, ctx, events, runnerId);
+          continue;
+        }
         alreadyCaught.add(runnerId);
         caught.push({ runnerId, hunterId });
         break; // un seul toucher suffit par tick et par survivant

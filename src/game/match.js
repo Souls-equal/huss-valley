@@ -9,7 +9,7 @@
  */
 
 import { CURRENCY, RULES, SCORE, SHOP, SPAWN_POS } from "../config.js";
-import { createGame, forceStart, step } from "../core/engine.js";
+import { createGame, forceStart, startLine, step } from "../core/engine.js";
 import { getNow, getOnlinePlayers, getPos, hasApi, reportError } from "../utils/safe.js";
 import { COLOURS, bold, text } from "../utils/text.js";
 import * as combat from "./combat.js";
@@ -431,6 +431,15 @@ function applyEvent(state, event, players) {
       applyCaught(state, event);
       break;
 
+    case "saved":
+      /* Prise bloquée par l'invincibilité du dash : le survivant est
+       * prévenu (une seule fois par dash, cf. engine.notifySaved). */
+      api.sendFlyingMiddleMessage(event.runnerId, [
+        { str: "Huss", style: { color: "#E2CE73" } },
+        { str: " protected you!" },
+      ], 100, 1000);
+      break;
+
     case "promoted":
       applyPromoted(state, event);
       break;
@@ -477,8 +486,9 @@ function applyStart(state, event) {
     hud.clearArrow(id);
     /* Seul le mur de la zone de départ est ouvert au chasseur (il ne
      * peut s'en servir qu'une fois relâché du gel) ; le mur de
-     * l'arrivée reste solide : pas d'entrée dans la zone d'arrivée. */
-    walls.grantHunter(id, state.arena);
+     * l'arrivée reste solide : pas d'entrée dans la zone d'arrivée.
+     * Ce mur inverse à chaque manche (cf. applyLegDone). */
+    walls.grantHunter(id, state.arena, startLine(state, state.arena));
     /* Son arme cosmétique (ou l'épée de bois par défaut). */
     combat.armHunter(id);
   }
@@ -510,9 +520,9 @@ function applyCaught(state, event) {
   ]);
   tag(event.runnerId, "hunter");
   hud.clearArrow(event.runnerId);
-  /* Converti : le mur de la zone de départ lui redevient traversable,
-   * le mur de l'arrivée reste solide. */
-  walls.grantHunter(event.runnerId, state.arena);
+  /* Converti : le mur de la zone de départ de la manche courante lui
+   * redevient traversable, le mur de l'arrivée reste solide. */
+  walls.grantHunter(event.runnerId, state.arena, startLine(state, state.arena));
   /* Il chasse dans la foulée : il reçoit son arme. */
   combat.armHunter(event.runnerId);
   /* Anti-camp (fin de tentative hero) : les chasseurs sont replacés sur
@@ -550,10 +560,20 @@ function applyLegDone(state, event) {
       const role = state.roles[id];
       if (role !== "hunter" && role !== "runner") continue;
       walls.revoke(id, state.arena);
-      if (role === "hunter") walls.grantHunter(id, arena);
-      else walls.grant(id, arena);
+      /* Les chasseurs sont réaccordés juste après, à chaque manche :
+       * leur mur de départ inverse (cf. ci-dessous). */
+      if (role === "runner") walls.grant(id, arena);
     }
     state.arena = arena;
+  }
+  /* Le mur traversable du chasseur INVERSE à chaque manche : les
+   * survivants repartent de l'autre côté (targetIsB a basculé avant
+   * l'événement), donc chaque chasseur reçoit le mur de départ de la
+   * nouvelle manche — grantHunter remet les deux types, pas de
+   * révocation nécessaire. */
+  for (const id of Object.keys(state.roles)) {
+    if (state.roles[id] !== "hunter") continue;
+    walls.grantHunter(id, state.arena, startLine(state, state.arena));
   }
   /* Replacer tout le monde pour la nouvelle manche : survivants sur la
    * ligne du côté d'où ils viennent, chasseurs (y compris les nouveaux)
@@ -579,7 +599,7 @@ function applyPromoted(state, event) {
   ]);
   tag(event.id, "hunter");
   hud.clearArrow(event.id);
-  walls.grantHunter(event.id, state.arena);
+  walls.grantHunter(event.id, state.arena, startLine(state, state.arena));
   combat.armHunter(event.id);
 }
 

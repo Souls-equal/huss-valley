@@ -3,9 +3,11 @@
  * Le propriétaire a posé des blocs "Invisible Solid" sur les deux murs de
  * l'arène : ils bloquent TOUT le monde, chasseurs comme survivants.
  * Chaque survivant reçoit les deux murs traversables. Le chasseur ne
- * reçoit que le mur de la zone de départ (`grantHunter`) : il y entre
- * une fois relâché pour décourager ceux qui attendraient, le mur de
- * l'arrivée reste solide pour lui.
+ * reçoit que le mur de la zone de départ de la manche courante
+ * (`grantHunter` + la ligne de départ passée par l'appelant — ce mur
+ * inverse à chaque manche) : il y entre une fois relâché pour
+ * décourager ceux qui attendraient, le mur de l'arrivée reste solide
+ * pour lui.
  *
  * Accordé à l'attribution des rôles, retiré à la fin de la partie. Les
  * bornes de `src/config.js` (`wallRects`) servent de GRILLE DE DÉPART :
@@ -247,14 +249,16 @@ export function revoke(playerId, arena) {
   for (const rect of arena.wallRects) setRect(playerId, rect, DEFAULT_WALK_THROUGH);
 }
 
-/** Chasseur : seul le mur de la zone de départ (celui de la ligne
- * `lineA`) est ouvert pour lui — il y entre une fois relâché pour
- * décourager ceux qui y attendraient ; le mur de l'arrivée reste
- * solide (les chasseurs n'entrent pas dans la zone d'arrivée). */
-export function grantHunter(playerId, arena) {
+/** Chasseur : seul le mur de la zone de départ de la manche courante
+ * (celui qui touche `line` — la ligne de départ, passée par l'appelant
+ * et qui inverse à chaque manche) est ouvert pour lui — il y entre une
+ * fois relâché pour décourager ceux qui y attendraient ; le mur de
+ * l'arrivée reste solide (les chasseurs n'entrent pas dans la zone
+ * d'arrivée). */
+export function grantHunter(playerId, arena, line) {
   if (!arena || !arena.wallRects) return;
   for (const rect of arena.wallRects) {
-    const type = touchesLine(rect, arena.lineA) ? CAN_WALK_THROUGH : DEFAULT_WALK_THROUGH;
+    const type = touchesLine(rect, line) ? CAN_WALK_THROUGH : DEFAULT_WALK_THROUGH;
     setRect(playerId, rect, type);
   }
 }

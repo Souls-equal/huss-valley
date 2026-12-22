@@ -978,12 +978,48 @@ test("the dash immunity also blocks the click-catch", () => {
   world.click("p2", p1[0], p1[1], p1[2], "p1");
   world.tick(2); // 100 ms < 500 ms
   assert.doesNotMatch(world.chat(), /was caught/, "invincible après le dash");
+  assert.equal(
+    world.flyingMessages("p1").length,
+    1,
+    "le survivant est prévenu : Huss l'a protégé du clic",
+  );
 
   /* Passé les 500 ms : le clic du chasseur convertit. */
   world.tick(10); // 600 ms au total
   world.click("p2", p1[0], p1[1], p1[2], "p1");
   world.tick(1);
   assert.match(world.chat(), /P1 was caught and is now a Hunter/);
+});
+
+test("an invincible runner is told Huss protected him when touched", () => {
+  const world = readyWorld(["p1", "p2"]); // random 0.5 -> p1 survivant, p2 chasseur
+  world.tick(THROUGH_INTERMISSION);
+  assert.equal(world.flyingMessages("p1").length, 0, "aucun message avant le dash");
+
+  /* Le survivant dash : invincible 0,5 s. */
+  world.click("p1", world.player("p1").pos[0], world.player("p1").pos[1], world.player("p1").pos[2] - 10);
+  assert.equal(world.impulses().length, 1, "dash déclenché");
+
+  /* Le chasseur se plaque dessus : le toucher échoue et le message
+   * « Huss protected you! » part vers le survivant. */
+  world.movePlayer("p2", world.player("p1").pos.slice());
+  world.tick(1);
+  const saved = world.flyingMessages("p1");
+  assert.equal(saved.length, 1, "un seul message de sauvegarde");
+  assert.equal(
+    saved[0].message.map((part) => part.str).join(""),
+    "Huss protected you!",
+    "le message nomme le Huss",
+  );
+
+  /* Collé plusieurs ticks : pas de spam (une fois par dash). */
+  world.tick(2);
+  assert.equal(world.flyingMessages("p1").length, 1, "pas de re-envoi pendant la fenêtre");
+
+  /* Passé les 500 ms : le toucher reprend, plus de sauvegarde. */
+  world.tick(10); // 600 ms au total
+  assert.match(world.chat(), /P1 was caught and is now a Hunter/);
+  assert.equal(world.flyingMessages("p1").length, 1, "aucun message sans invincibilité");
 });
 
 /* ------------------------------------------------------------------ *
@@ -1016,6 +1052,30 @@ test("walk-through walls: runners cross both, hunters only the start side", () =
   world.tick(THROUGH_INTERMISSION);
   assert.match(world.chat(), /The hunt begins/);
   assert.equal(world.walkThroughType("p1", 37), 1, "redevenu survivant");
+  assert.equal(world.walkThroughType("p1", 90), 1);
+});
+
+test("the hunter's walk-through wall flips every leg", () => {
+  const world = readyWorld(["p1", "p2"]);
+  world.tick(THROUGH_INTERMISSION); // random 0.5 -> p1 survivant, p2 chasseur
+
+  /* Manche 1 : les survivants partent du nord — le chasseur ouvre le
+   * mur NORD (leur départ) ; le mur SUD (arrivée) reste solide. */
+  assert.equal(world.walkThroughType("p2", 90), 1, "manche 1 : nord ouvert");
+  assert.equal(world.walkThroughType("p2", 37), 2, "manche 1 : sud solide");
+
+  /* Le survivant traverse -> manche 2 : ils repartent du sud. */
+  world.movePlayer("p1", [80.5, 33, 36]);
+  world.tick(2);
+  assert.match(world.chat(), /Crossing 1 complete/);
+
+  /* Inversion : le chasseur ouvre le mur SUD (le nouveau départ,
+   * celui des survivants de cette manche) et le mur NORD devient
+   * solide (la nouvelle arrivée). */
+  assert.equal(world.walkThroughType("p2", 37), 1, "manche 2 : sud ouvert");
+  assert.equal(world.walkThroughType("p2", 90), 2, "manche 2 : nord solide");
+  /* Le survivant garde les deux murs. */
+  assert.equal(world.walkThroughType("p1", 37), 1, "survivant : les deux murs");
   assert.equal(world.walkThroughType("p1", 90), 1);
 });
 

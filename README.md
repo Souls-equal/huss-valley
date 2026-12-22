@@ -80,9 +80,10 @@ parler. Le monde doit fournir :
 **Les deux murs sont en blocs « Invisible Solid »** : ils bloquent tout le
 monde. Le code donne un `setWalkThroughRect` sur chaque mur (deux appels
 par joueur) : **les deux murs sont traversables pour un survivant** ;
-**le chasseur ne reçoit que le mur de la zone de départ** (nord) — le
-mur de l'arrivée (sud) reste solide pour lui : il entre décourager ceux
-qui attendraient, sans jamais franchir la ligne cible. Les bornes des
+**le chasseur ne reçoit que le mur de la zone de départ de la manche
+courante** (nord en manche 1, sud ensuite — **ce mur inverse à chaque
+manche**) — le mur de l'arrivée reste solide pour lui : il entre
+décourager ceux qui attendraient, sans jamais franchir la ligne cible. Les bornes des
 deux rects vivent dans `src/config.js` (`wallRects`) : elles servent de
 grille de départ, et le code **détecte tout seul** les blocs « Invisible
 Solid » posés (`getBlock`) pour **prolonger ou raccourcir la zone d'un
@@ -194,13 +195,17 @@ npm run watch   # reconstruction automatique
   **survivants non gelés** dashent — le hero peut pendant sa tentative,
   les chasseurs jamais. Un dash rend **invincible à la capture pendant
   0,5 s** (`RULES.dashInvincibleMs`) : le toucher et la prise au clic
-  l'ignorent.
+  l'ignorent — le survivant reçoit alors un message volant
+  **« Huss protected you! »** (une seule fois par dash).
 - **Murs** : les blocs « Invisible Solid » du décor bloquent tout le monde ;
   le survivant reçoit les **deux** `setWalkThroughRect`, le chasseur
-  **seulement celui de la zone de départ** (jamais celui de l'arrivée) —
+  **seulement celui de la zone de départ de la manche courante** — et ce
+  mur **inverse à chaque manche** (les survivants repartent de l'autre
+  côté : ouvert au départ de cette manche, jamais celui de l'arrivée) —
   accordés au départ, ajustés à la conversion et à la promotion,
-  retirés à la fin de partie. La zone est **redétectée à chaque manche**
-  (les anciens rects sont révoqués, les nouveaux accordés).
+  **réaccordés à chaque manche**, retirés à la fin de partie. La zone est
+  **redétectée à chaque manche** (les anciens rects sont révoqués, les
+  nouveaux accordés).
 - **Inventaire** : un balayage **toutes les secondes** purge les objets
   étrangers de chaque joueur et **remet l'arme du chasseur** juste après ;
   `onPlayerDropItem` renvoie toujours `"preventDrop"` — aucun objet ne
