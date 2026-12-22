@@ -127,21 +127,13 @@ posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
    `targetIsB`). Accordé à l'attribution des rôles (`start`, `caught`,
    `promoted`), retiré à la fin (`end`). Les rects (`wallRects`) vivent
    dans `src/config.js`.
-2. **Détection de la largeur** — ces bornes sont une **grille de
-   départ** : `walls.resolveArena` prolonge la zone le long des blocs
-   « Invisible Solid » réellement posés (`getBlock`) **et raccourcit la
-   zone d'un bloc** quand un bloc n'est plus « Invisible Solid » (posé
-   avant le premier tick ou cassé en cours de route), dans les quatre
-   directions (garde-fous de nombre de blocs), puis reconstruit les
-   rects **par rangées** : seuls les blocs « Invisible Solid » sont
-   couverts — un bloc régulier pris dedans scinde la rangée et reste
-   solide (impossible de sortir du terrain). Les lignes de téléport
-   comme les flèches suivent la largeur détectée — les insets réglés à
-   la main sont conservés. Aucun bloc trouvé → l'arène de config est
-   renvoyée inchangée. Le scan se relance **à chaque manche**
-   (`applyLegDone` : `walls.invalidate` + révocation des anciens rects
-   + réaccord des nouveaux pour chaque joueur) et après chaque fin de
-   partie.
+2. **Positions fixes** — les deux rects viennent tels quels de
+   `src/config.js` (`wallRects`, données par le propriétaire) : de `x 65`
+   à `x 118`, `y 33` à `y 38`, épaisseur 1, pour les murs `z = 37` et
+   `z = 90`. Pas de détection (`getBlock` n'est plus appelé), le décor
+   ne bouge pas — une seule map pour l'instant : les lignes de
+   téléport et les flèches restent celles de la config. Le scan par
+   manche (`walls.invalidate` + révocation/réaccord) a disparu avec.
 3. **Attaque** — un toucher **à distance** ou le **clic du chasseur
    sur une cible à portée** (les deux formes de capture ; tous les
    dégâts entre joueurs sont bloqués au callback) n'a lieu que
@@ -210,6 +202,10 @@ et les annonce joueur par joueur.
 - **Conversion immédiate** : `caught` passe le survivant en chasseur dans
   l'état, sur-le-champ — il chasse dès ce tick, y compris pendant la
   manche en cours ; il repart comme chasseur à la manche suivante.
+- **Vitesse par rôle** : les survivants courent à `1`
+  (`speedMultiplier`), les chasseurs à `0,9` (`RULES.hunterSpeed`,
+  10 % de moins) — `match.updateFreeze` réécrit l'option dès que le
+  rôle change (conversion, promotion, libération du gel).
 - **Manches** : quand tous les survivants ont traversé, chacun est
   repositionné (étalé) sur la ligne du côté d'où il vient, les chasseurs
   (y compris les fraîchement attrapés) sur leur ligne, la cible change de
@@ -295,8 +291,9 @@ moteur (voir aussi README) :
 
 1. **Gel (2 s, `RULES.choiceDelayMs`)** — `match.updateFreeze` coupe la
    vitesse de déplacement de tout le monde
-   (`setClientOption(id, "speedMultiplier", 0)`, remise à `1` à la
-   libération) : aucun téléport, les positions ne sont jamais
+   (`setClientOption(id, "speedMultiplier", 0)`, remise à la vitesse du
+   rôle à la libération : `1`, ou `0,9` pour un chasseur) : aucun
+   téléport, les positions ne sont jamais
    réappliquées. Un joueur qui **quitte pendant le gel** est ignoré
    (`playerIsInGame` vérifié avant chaque `setClientOption`) : aucun
    réglage sur un joueur parti, donc aucune erreur journalisée. En
@@ -340,8 +337,8 @@ manche. L'invitation et le résultat passent aussi par
 (`Choose: Hero or Chicken!` pendant l'attente, `You chose HERO/Chicken`
 après le clic, effacé sans clic et en fin de partie). Le gel ne
 déplace **jamais** personne : il coupe simplement
-`speedMultiplier` à 0 puis le remet à 1 — pas de téléport en boucle,
-les joueurs gardent leur position.
+`speedMultiplier` à 0 puis le remet à la vitesse du rôle (`1`, chasseur
+`0,9`) — pas de téléport en boucle, les joueurs gardent leur position.
 
 ## 10. La boutique : vote des maps, skins et armes
 
@@ -395,11 +392,10 @@ par `TRAIL_INTERVAL_MS` (250 ms) — jamais au spawn ni entre les parties.
 ## 11. Ce qui n'a pas été vérifié en jeu
 
 - Les rects traversables (`wallRects`) et les plans d'attaque reposent sur
-  les coordonnées fournies (murs `z = 37` et `z = 90`) : la **largeur**
-  suit automatiquement les blocs « Invisible Solid » posés (détection via
-  `getBlock`), mais `src/config.js` reste la source des bornes de départ,
-  des lignes et du z — si le décor change de fond en comble, c'est toujours
-  là qu'on ajuste. Le comportement exact de
+  les coordonnées fournies (murs `z = 37` et `z = 90`) : les positions
+  sont **fixes** (`src/config.js` : `x 65..118`, `y 33..38`) — pas de
+  détection, c'est toujours là qu'on ajuste si le décor bouge. Le
+  comportement exact de
   `setWalkThroughRect` (voxels partiellement couverts) reste à confirmer
   en jeu avec les blocs réellement posés.
 - La physique (course, portée réelle d'un toucher, passages à travers les

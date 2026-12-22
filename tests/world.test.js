@@ -679,9 +679,10 @@ test("every leg starts frozen until a runner picks Hero or Chicken", () => {
   assert.equal(world.shopItem("p1", "hv.choice", "choice.hero"), null, "tuiles supprimées");
   assert.equal(world.shopItem("p1", "hv.choice", "choice.chicken"), null);
 
-  /* Chicken : vitesse remise à la normale, il court où il veut. */
+  /* Chicken : vitesse remise, il court où il veut — le chasseur, lui,
+   * court 10 % moins vite que les survivants. */
   assert.equal(world.speed("p1"), 1, "remis à la normale après le choix");
-  assert.equal(world.speed("p2"), 1, "chasseur remis aussi");
+  assert.equal(world.speed("p2"), 0.9, "chasseur remis à 0,9");
   world.movePlayer("p1", [70, 33, 64]);
   world.tick(1);
   assert.deepEqual(world.player("p1").pos, [70, 33, 64]);
@@ -711,10 +712,10 @@ test("the hero crosses alone, earns the bonus, then the pack runs", () => {
     "résultat affiché au hero",
   );
 
-  /* Tentative hero : le hero et le chasseur courent (vitesse 1),
-   * celui qui attend est à l'arrêt (vitesse 0, sans téléport). */
+  /* Tentative hero : le hero court à 1, le chasseur à 0,9 (10 % de
+   * moins), celui qui attend est à l'arrêt (vitesse 0, sans téléport). */
   assert.equal(world.speed("p2"), 1, "hero libre");
-  assert.equal(world.speed("p1"), 1, "chasseur libre");
+  assert.equal(world.speed("p1"), 0.9, "chasseur libre à 0,9");
   assert.equal(world.speed("p3"), 0, "l'attendant à l'arrêt");
   world.movePlayer("p3", [70, 33, 64]);
   world.movePlayer("p1", [70, 33, 70]);
@@ -790,7 +791,11 @@ test("a hunter camping the pack is sent back to the middle when the attempt time
   world.tick(1_201);
   assert.match(world.chat(), /took too long - everyone runs!/);
   assert.deepEqual(world.player("p1").pos, [80, 33, 64], "campeur retp au milieu");
-  assert.equal(world.speed("p3"), 1, "pack libéré");
+  /* Le campeur était collé à l'attendant : la fin de la tentative le
+   * libère du statut hero et l'attendant est converti dans la foulée —
+   * sa vitesse suit aussitôt son nouveau rôle. */
+  assert.match(world.chat(), /P3 was caught and is now a Hunter/);
+  assert.equal(world.speed("p3"), 0.9, "converti : vitesse de chasseur");
 });
 
 test("no answer: the pack runs together after the timeout", () => {
@@ -1079,77 +1084,43 @@ test("the hunter's walk-through wall flips every leg", () => {
   assert.equal(world.walkThroughType("p1", 90), 1);
 });
 
-test("the walk-through zone follows the Invisible Solid walls", () => {
+test("the wall rects are fixed: placed blocks don't move them", () => {
   const world = readyWorld(["p1", "p2"]);
-  /* Le mur complet est posé, prolongement compris : x 65..104 (blocs
-   * avant le premier tick — le code doit découvrir la largeur tout
-   * seul, la borne de config s'arrêtant à 95). */
-  for (let x = 65; x <= 104; x++) {
+  /* Décor partiel : le mur nord n'existe que de x 65 à x 80, et un
+   * bloc régulier est planté dedans — les positions FIXES du
+   * propriétaire (x 65..118) priment, sans détection. */
+  for (let x = 65; x <= 80; x++) {
     for (let y = 33; y <= 38; y++) {
-      world.setBlock(x, y, 37, "Invisible Solid");
       world.setBlock(x, y, 90, "Invisible Solid");
     }
   }
-  world.tick(THROUGH_INTERMISSION); // détection au premier tick, puis départ
+  world.setBlock(70, 34, 90, "Stone");
+  world.tick(THROUGH_INTERMISSION);
 
-  /* Les rects traversables ont suivi : bornes 65..105. */
+  /* Rects fixes : les deux murs de x 65 à x 118 (bornes 65..119). */
   const south = world
     .walkThroughCalls("p1")
     .find((entry) => entry.type === 1 && entry.pos1[2] === 37);
-  assert.deepEqual(south.pos1, [65, 33, 37], "coin sud-ouest inchangé");
-  assert.deepEqual(south.pos2, [105, 39, 38], "mur prolongé à droite");
+  assert.deepEqual(south.pos1, [65, 33, 37], "mur sud : position fixe");
+  assert.deepEqual(south.pos2, [119, 39, 38], "mur sud jusqu'à x 118");
   const north = world
     .walkThroughCalls("p1")
     .find((entry) => entry.type === 1 && entry.pos1[2] === 90);
-  assert.deepEqual(north.pos1, [65, 33, 90]);
-  assert.deepEqual(north.pos2, [105, 39, 91]);
+  assert.deepEqual(north.pos2, [119, 39, 91], "pas de raccourci si un bloc manque");
+  assert.equal(world.player("p1").pos[0], 80.5, "départ centré sur les lignes de config");
 
-  /* Les lignes suivent : départ centré sur la nouvelle largeur. */
-  assert.equal(world.player("p1").pos[0], 85.5, "centré sur 66.5..104.5");
-  assert.equal(world.arrow("p1").position[0], 85, "flèche recentrée");
-  assert.deepEqual(world.state.logs, [], "détection sans erreur");
-});
-
-test("the Invisible Solid zone is redetected every leg: one block shorter", () => {
-  const world = readyWorld(["p1", "p2"]);
-  /* Le mur complet est posé avant le premier tick : zone 65..105. */
-  for (let x = 65; x <= 104; x++) {
-    for (let y = 33; y <= 38; y++) {
-      world.setBlock(x, y, 37, "Invisible Solid");
-      world.setBlock(x, y, 90, "Invisible Solid");
-    }
-  }
-  world.tick(THROUGH_INTERMISSION); // détection au départ
-
-  /* Le propriétaire casse le dernier bloc du mur sud (x = 104). */
-  for (let y = 33; y <= 38; y++) {
-    world.setBlock(104, y, 37, "Stone");
-  }
-
-  /* Traversée -> manche suivante -> la zone est recalculée. */
+  /* Casser un bloc en cours de route ne bouge rien non plus : pas de
+   * redétection à la manche suivante. */
+  world.setBlock(70, 34, 37, "Stone");
   world.movePlayer("p1", [80.5, 33, 36]);
   world.tick(2);
   assert.match(world.chat(), /Crossing 1 complete/);
-
-  /* Le rect du mur sud s'est raccourci d'un bloc (105 -> 104), le nord
-   * reste entier, et l'ancien rect est bien révoqué. */
-  const south = world
+  const southAfter = world
     .walkThroughCalls("p1")
     .filter((entry) => entry.type === 1 && entry.pos1[2] === 37)
     .pop();
-  assert.deepEqual(south.pos2, [104, 39, 38], "mur sud raccourci d'un bloc");
-  const north = world
-    .walkThroughCalls("p1")
-    .filter((entry) => entry.type === 1 && entry.pos1[2] === 90)
-    .pop();
-  assert.deepEqual(north.pos2, [105, 39, 91], "mur nord inchangé");
-  assert.ok(
-    world
-      .walkThroughCalls("p1")
-      .some((entry) => entry.type === 2 && entry.pos1[2] === 37 && entry.pos2[0] === 105),
-    "l'ancien rect du mur sud est révoqué",
-  );
-  assert.deepEqual(world.state.logs, [], "redétection sans erreur");
+  assert.deepEqual(southAfter.pos2, [119, 39, 38], "rect inchangé après la manche");
+  assert.deepEqual(world.state.logs, [], "sans erreur");
 });
 
 test("if the hunter leaves mid-match, a runner takes over", () => {
@@ -1180,33 +1151,21 @@ test("if the hunter leaves mid-match, a runner takes over", () => {
   assert.equal(world.walkThroughType(runner, 37), 1, "survivant : mur traversable");
 });
 
-test("a regular block inside the wall never becomes walk-through", () => {
-  const world = readyWorld(["p1", "p2"]);
-  /* Mur complet des deux côtés, avec un bloc régulier planté dedans :
-   * le traverser laisserait sortir du terrain. */
-  for (let x = 65; x <= 104; x++) {
-    for (let y = 33; y <= 38; y++) {
-      world.setBlock(x, y, 37, "Invisible Solid");
-      world.setBlock(x, y, 90, "Invisible Solid");
-    }
-  }
-  world.setBlock(100, 34, 37, "Stone");
+test("hunters run 10% slower than runners", () => {
+  const world = readyWorld(["p1", "p2", "p3"]);
+  world.setRandom(0.1); // p1 chasseur ; p2, p3 survivants
   world.tick(THROUGH_INTERMISSION);
+  assert.equal(world.speed("p1"), 0.9, "chasseur ralenti de 10 %");
+  assert.equal(world.speed("p2"), 1, "survivant à pleine vitesse");
+  assert.equal(world.speed("p3"), 1, "l'autre survivant aussi");
 
-  const covers = (entry, x, y, z) =>
-    entry.pos1[0] <= x && x < entry.pos2[0] &&
-    entry.pos1[1] <= y && y < entry.pos2[1] &&
-    entry.pos1[2] <= z && z < entry.pos2[2];
-  const grants = world.walkThroughCalls("p1").filter((entry) => entry.type === 1);
-  assert.ok(
-    !grants.some((entry) => covers(entry, 100, 34, 37)),
-    "le bloc régulier n'est couvert par aucun rect",
-  );
-  assert.ok(
-    grants.some((entry) => covers(entry, 99, 34, 37)),
-    "le Invisible Solid voisin reste traversable",
-  );
-  assert.deepEqual(world.state.logs, [], "détection sans erreur");
+  /* Converti en plein match : la vitesse suit le rôle aussitôt. */
+  world.movePlayer("p2", world.player("p1").pos.slice());
+  world.tick(1);
+  assert.match(world.chat(), /P2 was caught and is now a Hunter/);
+  assert.doesNotMatch(world.chat(), /The Hunters win/, "p3 court encore");
+  assert.equal(world.speed("p2"), 0.9, "converti ralenti aussitôt");
+  assert.equal(world.speed("p3"), 1, "le survivant garde sa vitesse");
 });
 
 /* ------------------------------------------------------------------ *

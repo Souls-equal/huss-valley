@@ -21,7 +21,9 @@ Copie de **Huss Valley** (Roblox) pour Bloxd.io : une course-poursuite entre
 - **Les chasseurs sont libres** : ils entrent dans la zone de départ des
   survivants dès le lâcher. En revanche, passé la **ligne cible** (zone
   d'arrivée), le survivant est en sécurité : plus personne n'atteint
-  personne de part et d'autre du mur.
+  personne de part et d'autre du mur. Ils courent en revanche **10 %
+  moins vite** que les survivants (`RULES.hunterSpeed` = `0,9` contre
+  `1`).
 - **La partie ne s'arrête que quand tous les survivants sont capturés**
   (victoire des chasseurs) : pas de limite de temps, pas de victoire par
   traversées. Si plus aucun chasseur n'est en jeu, un survivant prend le
@@ -83,16 +85,12 @@ par joueur) : **les deux murs sont traversables pour un survivant** ;
 **le chasseur ne reçoit que le mur de la zone de départ de la manche
 courante** (nord en manche 1, sud ensuite — **ce mur inverse à chaque
 manche**) — le mur de l'arrivée reste solide pour lui : il entre
-décourager ceux qui attendraient, sans jamais franchir la ligne cible. Les bornes des
-deux rects vivent dans `src/config.js` (`wallRects`) : elles servent de
-grille de départ, et le code **détecte tout seul** les blocs « Invisible
-Solid » posés (`getBlock`) pour **prolonger ou raccourcir la zone d'un
-bloc** — si le décor change, la largeur (lignes de traversée et flèches
-comprises) suit automatiquement. Le recalcul a lieu **à chaque manche**
-(ainsi qu'au début et à la fin de chaque partie).
-**Seuls les blocs « Invisible Solid » sont couverts** : un bloc régulier
-pris dedans scinde le rect et reste solide — pas de sortie du terrain.
-Rien de posé → bornes de config telles quelles.
+décourager ceux qui attendraient, sans jamais franchir la ligne cible.
+Les positions sont **fixes** (données par le propriétaire, `wallRects`
+dans `src/config.js`) : les deux murs vont de `x 65` à `x 118`, `y 33`
+à `y 38`, épaisseur 1 (une seule map pour l'instant) — pas de
+détection, le décor ne bouge pas, les lignes de téléport et les flèches
+restent celles de la config.
 
 ## Installer dans Bloxd
 
@@ -203,9 +201,9 @@ npm run watch   # reconstruction automatique
   mur **inverse à chaque manche** (les survivants repartent de l'autre
   côté : ouvert au départ de cette manche, jamais celui de l'arrivée) —
   accordés au départ, ajustés à la conversion et à la promotion,
-  **réaccordés à chaque manche**, retirés à la fin de partie. La zone est
-  **redétectée à chaque manche** (les anciens rects sont révoqués, les
-  nouveaux accordés).
+  **réaccordés à chaque manche**, retirés à la fin de partie. Les
+  positions des murs sont **fixes** (`wallRects` dans `src/config.js`) :
+  rien à redétecter, le décor ne bouge pas.
 - **Inventaire** : un balayage **toutes les secondes** purge les objets
   étrangers de chaque joueur et **remet l'arme du chasseur** juste après ;
   `onPlayerDropItem` renvoie toujours `"preventDrop"` — aucun objet ne
