@@ -43,8 +43,9 @@ const VALLEY_ARENA = {
    * ils bloquent TOUT le monde. Chaque entrée est un rect accordé via
    * `setWalkThroughRect` (deux appels, voir src/game/walls.js) —
    * survivants : les DEUX murs ; chasseurs : le seul mur de la zone de
-   * départ (ligne lineA), jamais celui de l'arrivée (ils n'entrent pas
-   * dans la zone d'arrivée). Seuls les blocs "Invisible Solid" seront
+   * départ de la manche courante (lineA en manche 1, lineB ensuite —
+   * inverse à chaque manche), jamais celui de l'arrivée (ils n'entrent
+   * pas dans la zone d'arrivée). Seuls les blocs "Invisible Solid" seront
    * couverts (les blocs réguliers restent solides, voir
    * walls.resolveArena).
    * Bloc n entier = [n, n+1] ; les bornes couvrent le mur entier

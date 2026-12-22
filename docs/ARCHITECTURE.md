@@ -33,7 +33,8 @@ src/game/shop.js     tuiles du shop par joueur (vote des maps, skins, armes)
 src/game/maps.js     votes en cours, arène courante, décompte avant le départ
 src/game/skins.js    skins possédés/équipés (nametag, fond, trainée, arme), trainées
 src/game/score.js    devise `score` (HUD) + miroir PlayerDb `hv.score`
-src/game/walls.js    setWalkThroughRect : les murs traversables survivants
+src/game/walls.js    setWalkThroughRect : murs traversables (chasseur : mur
+                     de départ, inversé à chaque manche)
 src/utils/safe.js    enveloppes défensives, horloge, joueurs en ligne
 src/utils/text.js    mise en forme des messages (morceaux stylés)
 src/worldCode.js     callbacks Bloxd (tick, onPlayerJoin, onPlayerLeave,
@@ -87,9 +88,9 @@ running, à chaque tick (20/s) :
     3. traversées  : le côté observé change -> franchissement du mur
     4. manche finie (tous les survivants ont traversé) :
          repositionnement (survivants -> ligne du côté d'arrivée,
-         chasseurs -> leur ligne) + flip de la cible, gel + nouveau
-         choix, et la partie CONTINUE — elle n'a qu'une seule
-         condition de fin
+         chasseurs -> leur ligne) + flip de la cible + **mur du
+         chasseur inversé**, gel + nouveau choix, et la partie
+         CONTINUE — elle n'a qu'une seule condition de fin
     ▼
 end (uniquement si plus aucun survivant) :
     message du vainqueur, points de classement, murs solides pour tous,
@@ -117,11 +118,15 @@ posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
 1. **Traversée** — `src/game/walls.js` appelle `setWalkThroughRect(joueur,
    pos1, pos2, type)` une fois par mur. Le survivant reçoit
    `CAN_WALK_THROUGH` (1) sur **les deux murs** (`walls.grant`) ; le
-   chasseur reçoit `grantHunter` : seul le mur de la **zone de départ**
-   (celui de la ligne `lineA`) est ouvert — le mur de l'arrivée (ligne
-   cible) reste `DEFAULT`, il ne franchit pas la ligne cible. Accordé à
-   l'attribution des rôles (`start`, `caught`, `promoted`), retiré à la
-   fin (`end`). Les rects (`wallRects`) vivent dans `src/config.js`.
+   chasseur reçoit `grantHunter(playerId, arena, line)` : seul le mur
+   de la **zone de départ de la manche courante** (la ligne passée —
+   `startLine(state, arena)` : `lineA` en manche 1, `lineB` ensuite) est
+   ouvert — le mur de l'arrivée (ligne cible) reste `DEFAULT`, il ne
+   franchit pas la ligne cible. **Ce mur inverse à chaque manche**
+   (`applyLegDone` réaccorde tous les chasseurs après le flip de
+   `targetIsB`). Accordé à l'attribution des rôles (`start`, `caught`,
+   `promoted`), retiré à la fin (`end`). Les rects (`wallRects`) vivent
+   dans `src/config.js`.
 2. **Détection de la largeur** — ces bornes sont une **grille de
    départ** : `walls.resolveArena` prolonge la zone le long des blocs
    « Invisible Solid » réellement posés (`getBlock`) **et raccourcit la
@@ -176,6 +181,7 @@ appliqué par la couche API : le jeu ne devine jamais une position au tick.
 | `waiting {have, need}` | annonce « Waiting for players » |
 | `start {hunters, runners, placements}` | téléports étalés, murs traversables des survivants, rôle, nametag, flèche, **arme du chasseur** |
 | `caught {runnerId, hunterId}` | annonce + message au converti + nametag chasseur + murs traversables + **arme du converti** + **+5 points** au chasseur ; si c'était le hero : tentative close, libération du pack **et chasseurs retp au milieu** (`huntersReposition`, anti-camp) |
+| `saved {runnerId}` | message volant **« Huss protected you! »** vers le survivant (`sendFlyingMiddleMessage`, or `#E2CE73`, 1 s) — prise bloquée par l'invincibilité du dash, **une fois par dash** (`savedNotified`) |
 | `promoted {id}` | annonce du relais, nametag chasseur, murs traversables, **arme du promu** |
 | `legDone {leg, reposition}` | annonce « Crossing N complete », téléports de repositionnement, flèche inversée |
 | `choicePrompt {id}` | catégorie `hv.choice` configurée **pour ce joueur**, tuiles Hero/Chicken créées, `openShop` forcé sur la page, annonce, **invitation en haut de son écran** (`middleTextTop`) |
@@ -276,9 +282,10 @@ seul `sendFlyingMiddleMessage(id, [{str:"Huss", color #E2CE73},
 étant les **secondes restantes** (`Math.ceil`). Chaque dash réussi met
 aussi `state.dashInvincibleUntil[id] = now + RULES.dashInvincibleMs`
 (0,5 s) : le toucher du moteur **et** la prise au clic (1a comme 1b)
-**ignorent ce survivant** tant que
-l'invincibilité n'est pas écoulée — il est invincible **à la
-capture**. Nouveau callback : `onPlayerClick`.
+**ignorent ce survivant** tant que l'invincibilité n'est pas écoulée —
+il est invincible **à la capture** et reçoit le message volant
+**« Huss protected you! »** (événements `saved`, **une fois par dash** :
+`notifySaved` + `savedNotified`). Nouveau callback : `onPlayerClick`.
 
 ## 9. Le choix Hero / Chicken entre deux manches
 
