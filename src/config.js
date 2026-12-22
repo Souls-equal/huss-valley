@@ -125,6 +125,11 @@ export const RULES = {
    * qui s'y trouve n'atteint personne (le mur reste une barrière). */
   tagRadius: 2.2,
 
+  /* Portée du clic-attaque du chasseur (`onPlayerClick` + `targetEId`) :
+   * la cible à cette distance est convertie (portée melee de Bloxd,
+   * ~4 blocs) — au-delà, le clic ne convertit pas. */
+  attackReach: 4,
+
   /* Temps d'attente au spawn entre deux parties (le temps d'acheter un
    * skin ou une arme au shop). */
   intermissionMs: 30_000,

@@ -25,7 +25,7 @@ Le code ne construit rien : il **mesure des positions**, **téléporte** et
 ```
 src/config.js        coordonnées, règles, MAPS, SCORE, SKINS, CURRENCY
 src/core/engine.js   le moteur PUR : états, touchers, traversées, classement
-src/game/match.js    la boucle de ticks : coups reçus, esquive, choix
+src/game/match.js    la boucle de ticks : prises au clic, esquive, choix
                      Hero/Chicken, votes -> moteur -> effets (gel)
 src/game/combat.js   arme cosmétique des chasseurs + réglage canAttack
 src/game/hud.js      téléports, messages, nametags (couleur et fond de skin), flèche
@@ -43,9 +43,9 @@ src/worldCode.js     callbacks Bloxd (tick, onPlayerJoin, onPlayerLeave,
 
 `src/core/` n'appelle jamais `api` : il reçoit un instantané
 (`{ now, players, positions, random, arena, hits }`) — l'**arène** vient du
-vote des joueurs, `hits` reste le canal des coups portés `[{ from, to }]`
-mais le jeu n'y met plus rien (tous les dégâts entre joueurs renvoient
-`"preventDamage"`) — et
+vote des joueurs, `hits` porte les clics-attaques du chasseur
+`[{ from, to }]` (file `pendingHits` alimentée par
+`match.onPlayerClick`, cf. §8) — et
 renvoie une liste d'**événements**. `src/game/` transforme ces événements en
 appels API. C'est cette frontière qui permet de tester toute la logique sans
 ouvrir le jeu.
@@ -76,10 +76,11 @@ running, à chaque tick (20/s) :
     0b. choix      : pendant la tentative hero, seuls le hero compte
                      aux traversées et seul il est attrapable ; les
                      autres survivants restent à l'arrêt (vitesse 0)
-    1. coups       : TOUS les dégâts entre joueurs renvoient
-                     "preventDamage" — plus aucun hit en file, les
-                     coups d'épée ne convertissent jamais
-    2. touchers    : distance 3D ≤ 2.2 (la seule capture), tant que
+    1. clics       : le clic du chasseur sur une cible ≤ 4 blocs
+                     (file match.onPlayerClick) convertit, mêmes
+                     règles que les touchers ; tous les dégâts entre
+                     joueurs renvoient "preventDamage"
+    2. touchers    : distance 3D ≤ 2.2, tant que
                      PERSONNE n'a passé la ligne cible (passé la
                      ligne : sécurité) — un dash rend invincible
                      0,5 s
@@ -136,8 +137,9 @@ posés par le propriétaire : le moteur Bloxd les respecte pour tout le monde
    (`applyLegDone` : `walls.invalidate` + révocation des anciens rects
    + réaccord des nouveaux pour chaque joueur) et après chaque fin de
    partie.
-3. **Attaque** — un toucher **à distance** (la seule forme de capture :
-   tous les dégâts entre joueurs sont bloqués au callback) n'a lieu que
+3. **Attaque** — un toucher **à distance** ou le **clic du chasseur
+   sur une cible à portée** (les deux formes de capture ; tous les
+   dégâts entre joueurs sont bloqués au callback) n'a lieu que
    si **ni le chasseur ni le survivant n'a passé la ligne cible** (le
    plan du mur visé) :
    - côté de la ligne cible (terrain + zone de départ) : attaque libre —
@@ -214,18 +216,25 @@ et les annonce joueur par joueur.
 - Un joueur qui rejoint en cours de partie est `waiting` : tp au spawn, il
   joue la prochaine.
 
-## 8. Les coups portés et les armes cosmétiques
+## 8. Le clic-attaque du chasseur et les armes cosmétiques
 
-**Coups portés** — le callback Bloxd `onPlayerDamagingOtherPlayer`
+**Prise au clic** — `onPlayerClick` porte `targetEId` (l'entité
+cliquée ; un joueur est sa propre entité). Le chasseur convertit la
+cible cliquée **à portée** (`RULES.attackReach` = 4 blocs, vérifiée
+dans `match.queueAttack` — le moteur ne mesure pas la distance d'un
+hit) : la prise part en file (`pendingHits`) et le moteur l'applique
+au tick suivant avec les mêmes règles que le toucher (règles de zone,
+hero seul pendant la tentative, invincibilité 0,5 s après dash, un
+seul attrapage par runner et par tick). Le clic d'un survivant est son
+dash, jamais une prise.
+
+**Dégâts bloqués** — le callback Bloxd `onPlayerDamagingOtherPlayer`
 (`src/worldCode.js`) délègue à `match.onDamage`, qui renvoie
 **toujours** `"preventDamage"` : **aucun dégât entre joueurs ne passe**,
 dans aucun sens (survivant sur chasseur, chasseur sur survivant, chasseur
-sur chasseur, hors partie). Rien n'est mis en file : la capture se fait
-**uniquement à distance** — le toucher de 2.2 blocs du moteur, avec ses
-règles de zone (positions requises, passé la ligne cible personne
-n'atteint personne, un seul attrapage par runner et par tick). Le canal
-`ctx.hits` du moteur reste supporté (mêmes règles de zone, testé pur)
-mais le jeu n'y écrit plus rien.
+sur chasseur, hors partie) — les coups d'épée ne convertissent jamais.
+La capture ne passe donc que par le clic à portée ou le toucher de 2.2
+blocs.
 
 **Armes cosmétiques** — `src/game/combat.js` équipe les chasseurs à
 chaque prise de rôle (départ `start`, conversion `caught`, relais
@@ -266,7 +275,8 @@ seul `sendFlyingMiddleMessage(id, [{str:"Huss", color #E2CE73},
 {str:" not ready"}, {str:" Ns", color #E2CE73}], 100, 1000)` — `N`
 étant les **secondes restantes** (`Math.ceil`). Chaque dash réussi met
 aussi `state.dashInvincibleUntil[id] = now + RULES.dashInvincibleMs`
-(0,5 s) : le toucher du moteur **ignore ce survivant** tant que
+(0,5 s) : le toucher du moteur **et** la prise au clic (1a comme 1b)
+**ignorent ce survivant** tant que
 l'invincibilité n'est pas écoulée — il est invincible **à la
 capture**. Nouveau callback : `onPlayerClick`.
 

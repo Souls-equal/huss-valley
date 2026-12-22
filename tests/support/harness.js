@@ -339,8 +339,8 @@ export function createWorld() {
       if (found) found.pos = pos.slice();
     },
     /** Clic dans le monde (`onPlayerClick`) sur le bloc (x, y, z). */
-    click(id, x, y, z) {
-      sandbox.onPlayerClick(id, false, x, y, z, "Stone", null);
+    click(id, x, y, z, targetEId) {
+      sandbox.onPlayerClick(id, false, x, y, z, "Stone", targetEId ?? null);
     },
     player(id) {
       return state.players.get(id) || null;

@@ -42,33 +42,61 @@ function tag(playerId, role) {
 }
 
 /* ------------------------------------------------------------------ *
- * Coups portés (`onPlayerDamagingOtherPlayer`)
+ * Prises au clic (`onPlayerClick` du chasseur) et dégâts bloqués
  * ------------------------------------------------------------------ */
+
+/* File des clics-attaques du chasseur, vidée à chaque tick vers le
+ * moteur (`ctx.hits`) : la décision (conversion ou non) reste dans
+ * `core/engine.js`, avec les mêmes règles de zone que le toucher par
+ * distance. Le callback de dégâts, lui, renvoie toujours
+ * "preventDamage" — aucun dégât entre joueurs. */
+const pendingHits = [];
+
+/** Le clic du chasseur sur une cible à portée part en file. */
+function queueAttack(id, targetEId) {
+  if (!targetEId || targetEId === id) return;
+  const from = api.getPosition(id);
+  const to = api.getPosition(targetEId);
+  if (!from || !to) return;
+  const dx = from[0] - to[0];
+  const dy = from[1] - to[1];
+  const dz = from[2] - to[2];
+  if (dx * dx + dy * dy + dz * dz > RULES.attackReach * RULES.attackReach) return;
+  pendingHits.push({ from: id, to: targetEId });
+}
 
 /**
  * Un joueur frappe un autre : **tous** les dégâts entre joueurs sont
- * bloqués (retour `"preventDamage"`). La capture se fait uniquement à
- * distance (le toucher de 2.2 blocs, `core/engine.js`). Appelé par le
- * callback Bloxd, hors tick.
+ * bloqués (retour `"preventDamage"`), donc plus aucun hit ne part de
+ * ce callback. La capture passe par le clic du chasseur sur une cible
+ * à portée (`queueAttack`) ou par le toucher de 2.2 blocs
+ * (`core/engine.js`). Appelé par le callback Bloxd, hors tick.
  */
 export function onDamage() {
   return "preventDamage";
 }
 
 /* ------------------------------------------------------------------ *
- * Esquive des survivants (`onPlayerClick`)
+ * Clics (`onPlayerClick`) : prise du chasseur, esquive du survivant
  * ------------------------------------------------------------------ */
 
-/* Clic dans le monde : un survivant non gelé fait son esquive — code
- * du propriétaire (impulsion dans la direction du regard, particules
+/* Clic dans le monde, avec `targetEId` = l'entité cliquée (un joueur
+ * est sa propre entité). Le chasseur convertit la cible à portée
+ * (`queueAttack` ; le moteur applique les règles de zone au tick
+ * suivant). Le survivant non gelé fait son esquive — code du
+ * propriétaire (impulsion dans la direction du regard, particules
  * derrière, genou glissé), encadré par la recharge de
- * `RULES.dashCooldownMs`. Les chasseurs ne dashent pas, et un joueur
- * gelé (attente du choix, survivant qui attend son hero) non plus. */
-export function onPlayerClick(id) {
+ * `RULES.dashCooldownMs`. Un joueur gelé (attente du choix, survivant
+ * qui attend son hero) ne fait rien. */
+export function onPlayerClick(id, targetEId) {
   const state = ensureGame();
   if (state.phase !== "running") return;
-  if (state.roles[id] !== "runner") return;
   if (frozen.has(id)) return;
+  if (state.roles[id] === "hunter") {
+    queueAttack(id, targetEId);
+    return;
+  }
+  if (state.roles[id] !== "runner") return;
   const now = getNow();
   if (now < (state.dashAt[id] || 0)) {
     /* Secondes restantes affichées dans le message du propriétaire. */
@@ -246,7 +274,8 @@ export function onTick() {
    * la largeur suit le décor (voir walls.resolveArena). */
   const arena = walls.resolveArena(maps.currentArena());
   const positions = snapshot(players);
-  const events = step(state, { now, players, positions, random: Math.random, arena });
+  const hits = pendingHits.splice(0, pendingHits.length);
+  const events = step(state, { now, players, positions, random: Math.random, arena, hits });
   for (const event of events) applyEvent(state, event, players);
 
   /* Immobilisation : gel avant le choix, puis (pendant la tentative
