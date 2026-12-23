@@ -542,5 +542,13 @@ export function createWorld() {
       }
       return value;
     },
+    /** Dernière valeur d'une option de client (null = jamais posée). */
+    clientOption(playerId, option) {
+      let value = null;
+      for (const [id, key, v] of state.clientOptions) {
+        if (id === playerId && key === option) value = v;
+      }
+      return value;
+    },
   };
 }

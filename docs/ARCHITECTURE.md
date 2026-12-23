@@ -260,6 +260,13 @@ pour chaque joueur à sa connexion (`setEveryoneSettingForPlayer` avec
 joueurs déjà présents au chargement du code : sans lui, la visée ne se
 pose même pas sur un autre joueur.
 
+**Options du client** — `match.onPlayerJoin` pose en même temps les
+réglages du propriétaire (`JOIN_CLIENT_OPTIONS`, un `setClientOption`
+par option : celle qui échoue n'empêche pas les autres) :
+`auraPerLevel = 0`, `canCraft = false`, `hideCoordinates = true`,
+`inventoryColourOverride = #1a1a1a` (fond d'inventaire sombre),
+`inventoryItemsMoveable = false`, `useFullInventory = false`.
+
 **Esquive des survivants** — le callback `onPlayerClick` →
 `match.onPlayerClick` : un **survivant** (jamais un chasseur, jamais un
 joueur gelé en attente du choix) qui clique dans le monde déclenche le

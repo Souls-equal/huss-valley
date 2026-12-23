@@ -383,6 +383,30 @@ function setSpeed(id, value) {
  * onPlayerJoin / onPlayerLeave
  * ------------------------------------------------------------------ */
 
+/* Options de client posées à l'arrivée (liste du propriétaire) :
+ * pas de crafting, coordonnées masquées, inventaire standard (pas le
+ * plein écran), objets non déplaçables, fond d'inventaire sombre (noir
+ * doux, pas de noir pur), aucune aura par niveau. */
+const JOIN_CLIENT_OPTIONS = [
+  ["auraPerLevel", 0],
+  ["canCraft", false],
+  ["hideCoordinates", true],
+  ["inventoryColourOverride", "#1a1a1a"],
+  ["inventoryItemsMoveable", false],
+  ["useFullInventory", false],
+];
+
+function applyClientOptions(playerId) {
+  if (!hasApi("setClientOption")) return;
+  for (const [option, value] of JOIN_CLIENT_OPTIONS) {
+    try {
+      api.setClientOption(playerId, option, value);
+    } catch (error) {
+      reportError("clientOptions." + option, error);
+    }
+  }
+}
+
 export function onPlayerJoin(playerId) {
   const state = ensureGame();
   if (!playerId) return;
@@ -394,6 +418,8 @@ export function onPlayerJoin(playerId) {
 
   /* Cible visible et frappable pour les autres (canAttack). */
   combat.enableAttack(playerId);
+  /* Réglages de confort du client (JOIN_CLIENT_OPTIONS). */
+  applyClientOptions(playerId);
 
   /* On est toujours téléporté au spawn en rejoignant. */
   hud.teleport(playerId, SPAWN_POS);
