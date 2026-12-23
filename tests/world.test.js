@@ -654,6 +654,22 @@ test("everyone can be aimed at and hit from the moment they join", () => {
   });
 });
 
+test("joining sets the owner's client options", () => {
+  const world = readyWorld(["p1"]);
+  assert.equal(world.clientOption("p1", "auraPerLevel"), 0);
+  assert.equal(world.clientOption("p1", "canCraft"), false);
+  assert.equal(world.clientOption("p1", "hideCoordinates"), true);
+  assert.equal(world.clientOption("p1", "inventoryColourOverride"), "#1a1a1a");
+  assert.equal(world.clientOption("p1", "inventoryItemsMoveable"), false);
+  assert.equal(world.clientOption("p1", "useFullInventory"), false);
+
+  /* Un arrivant tardif reçoit les mêmes réglages. */
+  world.addPlayer("p2", "P2", SPAWN_POS);
+  world.callbacks.onPlayerJoin("p2");
+  assert.equal(world.clientOption("p2", "hideCoordinates"), true);
+  assert.equal(world.clientOption("p2", "useFullInventory"), false);
+});
+
 /* ------------------------------------------------------------------ *
  * Choix Hero / Chicken entre deux manches
  * ------------------------------------------------------------------ */

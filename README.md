@@ -171,6 +171,11 @@ npm run watch   # reconstruction automatique
 - **Visée** : chaque joueur reçoit `canAttack = true` à sa connexion
   (réglage vu par tous, valable aussi pour les futurs arrivants) : sans
   lui, la visée ne se pose même pas sur un autre joueur.
+- **Options du client** : à la connexion, le joueur reçoit aussi les
+  réglages du propriétaire — `auraPerLevel = 0`, `canCraft = false`,
+  `hideCoordinates = true`, `inventoryColourOverride = #1a1a1a` (fond
+  d'inventaire sombre), `inventoryItemsMoveable = false`,
+  `useFullInventory = false`.
 - **Hero / Chicken** : à chaque début de manche, gel de **2 s** puis un
   survivant tiré au hasard — **jamais deux fois de suite la même
   personne** tant qu'il en reste d'autres — choisit dans le shop entre
